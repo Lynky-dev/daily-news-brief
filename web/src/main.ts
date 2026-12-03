@@ -1,8 +1,8 @@
 import './styles.css';
 import { footerText, renderBar, renderMain, type Ctx } from './render';
 import { rollAll } from './odometer';
-import { applyTheme, loadSaved, loadTheme, storeSaved, storeTheme } from './store';
-import { THEMES, type MoodFilter, type News, type SavedStory, type State, type Story, type Theme } from './types';
+import { loadSaved, storeSaved } from './store';
+import type { MoodFilter, News, SavedStory, State, Story } from './types';
 
 const $ = (id: string): HTMLElement => {
   const el = document.getElementById(id);
@@ -17,15 +17,6 @@ let saved = loadSaved();
 let justSaved = '';
 let lastKey = '';
 let io: IntersectionObserver | null = null;
-
-applyTheme(loadTheme());
-document.addEventListener('change', (e) => {
-  const t = e.target as HTMLSelectElement;
-  if (t.id === 'theme' && (THEMES as readonly string[]).includes(t.value)) {
-    storeTheme(t.value as Theme);
-    applyTheme(t.value as Theme);
-  }
-});
 
 function reveal(fresh: boolean): void {
   io?.disconnect();

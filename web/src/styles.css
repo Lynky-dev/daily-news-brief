@@ -96,12 +96,6 @@ button,input{font:inherit;color:inherit;letter-spacing:inherit}
 footer{padding:48px 0 72px;color:var(--mute);font-size:13px}
 
 
-/* style switcher */
-.style{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
-.style select{appearance:none;-webkit-appearance:none;border:0;background:var(--soft);color:var(--ink);border-radius:var(--pill);padding:6px 28px 6px 14px;font-size:14px;font-weight:500;cursor:pointer;
-  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round'><path d='M1 1l4 4 4-4'/></svg>");background-repeat:no-repeat;background-position:right 12px center}
-.seg{margin-left:0}
-
 /* rolling numbers */
 .odo{display:inline-block;white-space:nowrap;font-variant-numeric:tabular-nums}
 .odo{position:relative;top:.14em}.stat b .odo{top:0}
@@ -113,50 +107,6 @@ footer{padding:48px 0 72px;color:var(--mute);font-size:13px}
 .stat b .odo.landed{animation:land .7s var(--ease)}
 @keyframes land{0%{color:var(--blue);transform:scale(1.06)}100%{color:inherit;transform:none}}
 .tabs .ct .odo,.num .odo{vertical-align:top}
-
-/* templates */
-html[data-theme=editorial]{--bg:#f4efe4;--surface:#faf6ec;--soft:#ebe4d3;--ink:#1b1a17;--mute:#6a655a;--line:#cfc6b0;--blue:#a4281c;--blue-ink:#fff;--pos:#2f6b3a;--neg:#a4281c;--neu:#8a8473;--bar:rgba(244,239,228,.86);
-  --disp:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;--hw:700;--r:0px;--r-s:2px;--pill:2px;--pad:18px;--lift:none}
-html[data-theme=editorial] .card{background:none;border-top:2px solid var(--ink);padding:16px 0 4px}
-html[data-theme=editorial] .card:hover{transform:none}
-html[data-theme=editorial] .card h3{font-size:22px;font-weight:700;letter-spacing:-.01em}
-html[data-theme=editorial] .grid{gap:28px 36px}
-html[data-theme=editorial] .mood{background:none;border-top:2px solid var(--ink);padding-left:0;padding-right:0}
-html[data-theme=editorial] .hero h1{font-size:clamp(48px,9vw,104px);letter-spacing:-.025em;font-style:italic}
-html[data-theme=editorial] .tabs button.on,html[data-theme=editorial] .seg button.on,html[data-theme=editorial] .chips button.on{box-shadow:none}
-html[data-theme=editorial] .seg button.on,html[data-theme=editorial] .chips button.on{background:var(--ink);color:var(--bg)}
-html[data-theme=editorial] .track{height:6px;border-radius:0}
-
-html[data-theme=terminal]{--bg:#0a0d0b;--surface:#101612;--soft:#16201a;--ink:#d8f3dc;--mute:#7fa186;--line:#25362a;--blue:#ffb000;--blue-ink:#0a0d0b;--pos:#3ddc84;--neg:#ff5f56;--neu:#7fa186;--bar:rgba(10,13,11,.86);
-  --font:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;--disp:var(--font);--hw:700;--r:3px;--r-s:3px;--pill:3px;--pad:16px;--lift:none}
-html[data-theme=terminal] body{font-size:15px;letter-spacing:0}
-html[data-theme=terminal] .card{border:1px solid var(--line)}
-html[data-theme=terminal] .card:hover{transform:none;border-color:var(--blue)}
-html[data-theme=terminal] .card h3{font-size:16px;letter-spacing:0}
-html[data-theme=terminal] .hero h1{font-size:clamp(34px,6.4vw,72px);letter-spacing:-.04em;text-transform:lowercase}
-html[data-theme=terminal] .eyebrow{color:var(--blue)}
-html[data-theme=terminal] .mood{border:1px solid var(--line)}
-html[data-theme=terminal] .track{border-radius:0;height:12px}
-html[data-theme=terminal] .seg button.on,html[data-theme=terminal] .chips button.on{background:var(--blue);color:var(--blue-ink);box-shadow:none}
-html[data-theme=terminal] .tabs button.on{background:var(--blue);color:var(--blue-ink)}
-html[data-theme=terminal] .grid{gap:10px}
-html[data-theme=terminal] .stat b{color:var(--blue)}
-
-html[data-theme=bold]{--bg:#ffe94d;--surface:#fff;--soft:#fff3a3;--ink:#0d0d0d;--mute:#3d3a1f;--line:#0d0d0d;--blue:#0d0d0d;--blue-ink:#ffe94d;--pos:#007a4d;--neg:#d8002b;--neu:#5c5a3a;--bar:rgba(255,233,77,.9);
-  --disp:var(--font);--hw:800;--r:0px;--r-s:0px;--pill:0px;--pad:20px;--lift:6px 6px 0 #0d0d0d}
-html[data-theme=bold] .card{border:2px solid var(--ink);box-shadow:4px 4px 0 var(--ink)}
-html[data-theme=bold] .card:hover{transform:translate(-2px,-2px);box-shadow:var(--lift)}
-html[data-theme=bold] .hero h1{font-size:clamp(52px,11vw,132px);letter-spacing:-.05em;line-height:.92;text-transform:uppercase}
-html[data-theme=bold] .page-title{text-transform:uppercase;letter-spacing:-.04em}
-html[data-theme=bold] .mood{border:2px solid var(--ink);box-shadow:4px 4px 0 var(--ink)}
-html[data-theme=bold] .track{height:16px;border-radius:0;border:2px solid var(--ink);background:var(--surface);gap:0}
-html[data-theme=bold] .seg,html[data-theme=bold] .chips,html[data-theme=bold] .tools input,html[data-theme=bold] .style select{border:2px solid var(--ink);background:var(--surface)}
-html[data-theme=bold] .seg button.on,html[data-theme=bold] .chips button.on{background:var(--ink);color:var(--blue-ink);box-shadow:none}
-html[data-theme=bold] .tabs button.on{background:var(--ink);color:var(--blue-ink)}
-html[data-theme=bold] .note{background:var(--ink);color:var(--blue-ink)}
-html[data-theme=bold] .bar.stuck{border-color:var(--ink)}
-html[data-theme=bold] .sec-head{background:var(--bg)}
-html[data-theme=bold] .stat b{font-size:clamp(44px,6.5vw,84px)}
 
 /* motion: everything below is switched off for people who prefer reduced motion */
 .rv{opacity:0;transform:translateY(28px) scale(.985);transition:opacity .9s var(--ease),transform .9s var(--ease);transition-delay:var(--d,0s)}
@@ -177,6 +127,5 @@ html[data-theme=bold] .stat b{font-size:clamp(44px,6.5vw,84px)}
   .sec-head{top:92px}
   .row{grid-template-columns:96px 1fr 28px;gap:10px}
   .brand{font-size:16px}
-  .style span{display:none}
   .bar-top{gap:10px}
 }

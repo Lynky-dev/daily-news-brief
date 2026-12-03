@@ -1,7 +1,5 @@
 export type Mood = 'positive' | 'neutral' | 'negative';
 export type MoodFilter = 'all' | Mood;
-export type Theme = 'clean' | 'editorial' | 'terminal' | 'bold';
-export const THEMES: readonly Theme[] = ['clean', 'editorial', 'terminal', 'bold'];
 
 /** Same shape the Rust collector writes to docs/data/news.json. */
 export interface Story {
