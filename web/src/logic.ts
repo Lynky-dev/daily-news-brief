@@ -1,0 +1,27 @@
+import type { Mood, MoodFilter, Story } from './types';
+
+export const MOOD_LABEL: Record<Mood, string> = { positive: 'Positive', negative: 'Negative', neutral: 'Neutral' };
+
+export function esc(s: string): string {
+  const map: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return s.replace(/[&<>"']/g, (c) => map[c] ?? c);
+}
+
+export function ago(iso: string, now: number = Date.now()): string {
+  const m = Math.max(1, Math.round((now - new Date(iso).getTime()) / 60000));
+  if (m < 60) return `${m} min ago`;
+  if (m < 1440) return `${Math.round(m / 60)} hr ago`;
+  return `${Math.round(m / 1440)} d ago`;
+}
+
+export function matches(s: Story, filter: MoodFilter, query: string): boolean {
+  if (filter !== 'all' && s.sentiment !== filter) return false;
+  if (query && !`${s.title} ${s.source}`.toLowerCase().includes(query)) return false;
+  return true;
+}
+
+export function moodCounts(stories: Story[]): Record<Mood, number> {
+  const c: Record<Mood, number> = { positive: 0, neutral: 0, negative: 0 };
+  for (const s of stories) c[s.sentiment]++;
+  return c;
+}

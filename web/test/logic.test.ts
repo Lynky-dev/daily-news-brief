@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { ago, esc, matches, moodCounts } from '../src/logic';
+import type { Story } from '../src/types';
+
+const s = (over: Partial<Story> = {}): Story => ({
+  title: 'Solar capacity doubles', link: 'https://e.com/1', source: 'Mint', summary: '', published: '2026-12-01T00:00:00+00:00',
+  outlets: 1, also_covered_by: [], sentiment: 'positive', ...over,
+});
+
+describe('logic', () => {
+  it('escapes HTML so headlines cannot inject markup', () => {
+    expect(esc('<img src=x onerror="a()"> & \'q\'')).toBe('&lt;img src=x onerror=&quot;a()&quot;&gt; &amp; &#39;q&#39;');
+  });
+  it('formats ages', () => {
+    const t = new Date('2026-12-01T12:00:00Z').getTime();
+    expect(ago('2026-12-01T11:30:00Z', t)).toBe('30 min ago');
+    expect(ago('2026-12-01T09:00:00Z', t)).toBe('3 hr ago');
+    expect(ago('2026-11-29T12:00:00Z', t)).toBe('2 d ago');
+    expect(ago('2026-12-01T12:00:00Z', t)).toBe('1 min ago');
+  });
+  it('filters by mood and by search text (title or source)', () => {
+    expect(matches(s(), 'all', '')).toBe(true);
+    expect(matches(s(), 'negative', '')).toBe(false);
+    expect(matches(s(), 'all', 'solar')).toBe(true);
+    expect(matches(s(), 'all', 'mint')).toBe(true);
+    expect(matches(s(), 'all', 'wheat')).toBe(false);
+  });
+  it('counts moods', () => {
+    expect(moodCounts([s(), s({ sentiment: 'negative' }), s({ sentiment: 'neutral' }), s()])).toEqual({ positive: 2, neutral: 1, negative: 1 });
+  });
+});

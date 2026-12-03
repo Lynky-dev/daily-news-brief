@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Daily News Brief</title>
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header class="bar" id="bar">
+  <div class="wrap">
+    <div class="bar-top">
+      <span class="brand">Daily Briefing</span>
+      <label class="style"><span>Style</span><select id="theme" aria-label="Style">
+        <option value="clean">Clean</option><option value="editorial">Editorial</option><option value="terminal">Terminal</option><option value="bold">Bold</option></select></label>
+      <div class="seg" id="regionSeg" role="group" aria-label="Region"></div>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Sectors"></nav>
+</header>
+<div id="sampleBanner" class="note" style="display:none">This is a preview with sample stories. Real news appears once the daily job runs on GitHub.</div>
+<main id="main" class="wrap"></main>
+<footer class="wrap" id="foot"></footer>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
