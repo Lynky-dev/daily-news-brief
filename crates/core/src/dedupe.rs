@@ -8,6 +8,11 @@ struct Group {
     outlets: BTreeSet<String>,
 }
 
+/// Word-overlap score between two headlines' word sets: shared words / all words, from 0 to 1.
+pub fn jaccard(a: &HashSet<String>, b: &HashSet<String>) -> f64 {
+    a.intersection(b).count() as f64 / a.union(b).count().max(1) as f64
+}
+
 /// Group near-identical headlines (word overlap >= 50%). The number of outlets
 /// covering a story drives the ranking, then recency.
 pub fn merge_duplicates(items: Vec<RawItem>) -> Vec<Story> {
@@ -18,9 +23,7 @@ pub fn merge_duplicates(items: Vec<RawItem>) -> Vec<Story> {
         let tk = tokens(&it.title);
         let mut merged = false;
         for g in groups.iter_mut() {
-            let inter = tk.intersection(&g.tk).count();
-            let union = tk.union(&g.tk).count().max(1);
-            if inter as f64 / union as f64 >= 0.5 {
+            if jaccard(&tk, &g.tk) >= 0.5 {
                 g.outlets.insert(it.source.clone());
                 merged = true;
                 break;

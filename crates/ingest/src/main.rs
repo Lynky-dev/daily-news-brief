@@ -192,7 +192,15 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     if args.offline.is_none() {
-        enrich::enrich(&mut file, &enrich::load_cache(&args.previous_url));
+        let mut sources = enrich::Sources { outlet_feeds: enrich::OUTLET_FEEDS.iter().map(|u| u.to_string()).collect(), ..Default::default() };
+        for (rid, reg) in cfg.regions.iter().filter(|(_, r)| !r.bing.is_empty()) {
+            sources.bing_title.insert(rid.clone(), format!("https://www.bing.com/news/search?q={{q}}&format=rss&setmkt={}", reg.bing));
+            for (si, sec) in cfg.sectors.iter().enumerate() {
+                let q: String = url::form_urlencoded::byte_serialize(format!("({}) {}", sec.query, reg.extra).trim().as_bytes()).collect();
+                sources.bing_sections.push(((si, rid.clone()), format!("https://www.bing.com/news/search?q={q}&format=rss&setmkt={}", reg.bing)));
+            }
+        }
+        enrich::enrich(&mut file, &enrich::load_cache(&args.previous_url), &sources);
     }
     if let Some(dir) = args.out.parent() {
         let _ = fs::create_dir_all(dir);
