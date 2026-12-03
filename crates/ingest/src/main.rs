@@ -26,6 +26,9 @@ struct Args {
     out: PathBuf,
     #[arg(long, default_value = "scripts/sectors.json")]
     config: PathBuf,
+    /// Address of the currently published news.json, used to reuse earlier previews. Optional.
+    #[arg(long, default_value = "")]
+    previous_url: String,
     #[arg(long, default_value = "docs/data/trending.json")]
     trending_out: PathBuf,
 }
@@ -189,7 +192,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     if args.offline.is_none() {
-        enrich::enrich(&mut file);
+        enrich::enrich(&mut file, &enrich::load_cache(&args.previous_url));
     }
     if let Some(dir) = args.out.parent() {
         let _ = fs::create_dir_all(dir);

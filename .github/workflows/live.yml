@@ -34,7 +34,7 @@ jobs:
           key: cargo-${{ hashFiles('Cargo.lock') }}
       - name: Collect news and trends (Rust)
         # Refuses to publish if most sections are empty, so a bad run keeps the last good site live.
-        run: cargo run --release -p briefing-ingest
+        run: cargo run --release -p briefing-ingest -- --previous-url https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/news.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

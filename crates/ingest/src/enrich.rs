@@ -23,7 +23,11 @@ fn dbg(msg: impl FnOnce() -> String) {
 }
 
 const WORKERS: usize = 12;
-const BUDGET: Duration = Duration::from_secs(100);
+const BUDGET: Duration = Duration::from_secs(150);
+/// Gap between Google lookups, and how many blocks (HTTP 429) we tolerate before leaving Google alone.
+const GOOGLE_GAP: Duration = Duration::from_millis(600);
+const MAX_BLOCKS: usize = 6;
+static BLOCKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 const UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 daily-news-brief";
 
 fn agent() -> ureq::Agent {
@@ -41,10 +45,10 @@ fn get_text(a: &ureq::Agent, url: &str, cap: u64) -> Option<String> {
     Some(read_capped(&mut r, cap))
 }
 
-/// Keep Google's servers happy: at most one lookup every 250 ms across all workers.
+/// Keep Google's servers happy: one lookup every 600 ms across all workers.
 fn google_gate(gate: &Mutex<Instant>) {
     let mut last = gate.lock().unwrap();
-    let wait = Duration::from_millis(250).saturating_sub(last.elapsed());
+    let wait = GOOGLE_GAP.saturating_sub(last.elapsed());
     if !wait.is_zero() {
         sleep(wait);
     }
@@ -55,17 +59,24 @@ fn resolve_google(a: &ureq::Agent, link: &str, gate: &Mutex<Instant>) -> Option<
     if let Some(u) = decode_google_article_id(link) {
         return Some(u);
     }
+    use std::sync::atomic::Ordering::SeqCst;
+    if BLOCKS.load(SeqCst) >= MAX_BLOCKS {
+        return None;
+    }
     let id = google_article_id(link)?;
     google_gate(gate);
-    let page = match a.get(&format!("https://news.google.com/rss/articles/{id}")).call() {
-        Ok(mut r) => read_capped(&mut r, 400_000),
+    let page = match a.get(&format!("https://news.google.com/articles/{id}?hl=en-US&gl=US&ceid=US:en")).call() {
+        Ok(mut r) => read_capped(&mut r, 1_500_000),
         Err(e) => {
+            if e.to_string().contains("429") {
+                BLOCKS.fetch_add(1, SeqCst);
+            }
             dbg(|| format!("article page request failed: {e}"));
             return None;
         }
     };
     let Some((sig, ts)) = extract_sig_ts(&page) else {
-        dbg(|| format!("no signature in article page ({} bytes): {:.160}", page.len(), page.replace('\n', " ")));
+        dbg(|| format!("no signature in article page ({} bytes, has marker: {}): {:.120}", page.len(), page.contains("data-n-a-sg"), page.replace('\n', " ")));
         return None;
     };
     google_gate(gate);
@@ -73,7 +84,12 @@ fn resolve_google(a: &ureq::Agent, link: &str, gate: &Mutex<Instant>) -> Option<
         .post("https://news.google.com/_/DotsSplashUi/data/batchexecute")
         .header("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
         .send(batchexecute_body(&id, &ts, &sig))
-        .map_err(|e| dbg(|| format!("batchexecute request failed: {e}")))
+        .map_err(|e| {
+            if e.to_string().contains("429") {
+                BLOCKS.fetch_add(1, SeqCst);
+            }
+            dbg(|| format!("batchexecute request failed: {e}"))
+        })
         .ok()?;
     let reply = read_capped(&mut r, 200_000);
     let url = parse_batchexecute(&reply);
@@ -101,11 +117,48 @@ fn work(a: &ureq::Agent, job: &Job, gate: &Mutex<Instant>) -> Done {
     Done { at: job.at.clone(), link, desc }
 }
 
-pub fn enrich(file: &mut NewsFile) {
+/// What the live site already knows: title -> (real link, description). Saves repeating work every run.
+pub fn load_cache(url: &str) -> std::collections::HashMap<String, (String, String)> {
+    let mut map = std::collections::HashMap::new();
+    if url.is_empty() {
+        return map;
+    }
+    let Some(text) = get_text(&agent(), url, 8_000_000) else { return map };
+    let Ok(prev) = serde_json::from_str::<NewsFile>(&text) else { return map };
+    for sec in prev.sectors {
+        for list in sec.stories.into_values() {
+            for st in list {
+                if !st.link.contains("news.google.com") {
+                    map.insert(st.title.to_lowercase(), (st.link, st.description));
+                }
+            }
+        }
+    }
+    map
+}
+
+pub fn enrich(file: &mut NewsFile, cache: &std::collections::HashMap<String, (String, String)>) {
+    let mut reused = 0usize;
+    for sec in file.sectors.iter_mut() {
+        for list in sec.stories.values_mut() {
+            for st in list.iter_mut() {
+                if let Some((l, d)) = cache.get(&st.title.to_lowercase()) {
+                    if st.link.contains("news.google.com") {
+                        st.link = l.clone();
+                        st.description = d.clone();
+                        reused += 1;
+                    }
+                }
+            }
+        }
+    }
     let mut jobs = Vec::new();
     for (si, sec) in file.sectors.iter().enumerate() {
         for (rid, list) in &sec.stories {
             for (i, s) in list.iter().enumerate() {
+                if !s.description.is_empty() && !s.link.contains("news.google.com") {
+                    continue; // already done (reused from the live site)
+                }
                 jobs.push(Job { at: (si, rid.clone(), i), story: s.clone() });
             }
         }
@@ -148,7 +201,7 @@ pub fn enrich(file: &mut NewsFile) {
     for h in handles {
         let _ = h.join();
     }
-    println!("enrich: {resolved}/{total} links resolved, {described}/{total} descriptions, {:.0}s", start.elapsed().as_secs_f32());
+    println!("enrich: {reused} reused from live site; {resolved}/{total} new links resolved, {described}/{total} new descriptions, {:.0}s", start.elapsed().as_secs_f32());
 }
 
 #[cfg(test)]
@@ -189,7 +242,7 @@ mod tests {
         let mut stories = IndexMap::new();
         stories.insert("india".to_string(), vec![story("Solar doubles", format!("{base}/good")), story("Other", format!("{base}/missing")), story("Same as headline", format!("{base}/echo"))]);
         let mut file = NewsFile { generated_at: String::new(), offline_sample: false, regions: IndexMap::new(), sectors: vec![SectorOut { id: "e".into(), name: "E".into(), stories }] };
-        enrich(&mut file);
+        enrich(&mut file, &Default::default());
         let l = &file.sectors[0].stories["india"];
         assert!(l[0].description.starts_with("Solar capacity doubled"));
         assert_eq!(l[1].description, "");
