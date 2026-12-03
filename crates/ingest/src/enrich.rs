@@ -37,9 +37,9 @@ const MAX_BLOCKS: usize = 6;
 /// Bing is left alone after this many failed or empty answers in a row.
 const MAX_BING_FAILS: usize = 8;
 /// Gap between per-headline Bing lookups, and time allowed for the feed and headline stages.
-const BING_GAP: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 250 });
+const BING_GAP: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 600 });
 const POOL_BUDGET: Duration = Duration::from_secs(40);
-const TITLE_BUDGET: Duration = Duration::from_secs(60);
+const TITLE_BUDGET: Duration = Duration::from_secs(100);
 const FETCH_WORKERS: usize = 6;
 
 /// Public RSS feeds of major outlets, read as one extra pool of real article links. A feed that is
@@ -308,7 +308,6 @@ struct Tally {
     bing_title: usize,
     searches: usize,
     searches_empty: usize,
-    retries_helped: usize,
     google_links: usize,
     google_descs: usize,
     summary_descs: usize,
@@ -397,54 +396,37 @@ fn match_by_headline(file: &mut NewsFile, sources: &Sources, tally: &mut Tally, 
         if fails.load(SeqCst) >= MAX_BING_FAILS {
             return (at, None, None, Probe::Skipped);
         }
-        let ask = |q: &str| {
-            pace(&gate, BING_GAP);
-            let enc: String = url::form_urlencoded::byte_serialize(q.as_bytes()).collect();
-            fetch_feed(a, &tpl.replace("{q}", &enc))
-        };
-        let mut probe = Probe::Answered;
-        let mut res = ask(&title);
-        if matches!(&res, Ok(v) if v.is_empty()) && !fails_maxed(&fails) {
-            // An empty answer to a long exact headline: try once with just its first words.
-            probe = Probe::Retried;
-            res = ask(&title.split_whitespace().take(8).collect::<Vec<_>>().join(" "));
-        }
-        match res {
+        pace(&gate, BING_GAP);
+        let enc: String = url::form_urlencoded::byte_serialize(title.as_bytes()).collect();
+        match fetch_feed(a, &tpl.replace("{q}", &enc)) {
             Ok(items) if !items.is_empty() => {
                 fails.store(0, SeqCst);
                 let pool = Pool::new(items);
-                (at, pool.best(&title).cloned(), pool.best_described(&title, MIN_DESC).cloned(), probe)
+                (at, pool.best(&title).cloned(), pool.best_described(&title, MIN_DESC).cloned(), Probe::Answered)
             }
             other => {
                 fails.fetch_add(1, SeqCst);
                 dbg(|| format!("Bing headline search gave nothing: {}", other.err().unwrap_or_else(|| "no items".into())));
-                (at, None, None, if matches!(probe, Probe::Retried) { Probe::RetriedEmpty } else { Probe::Empty })
+                (at, None, None, Probe::Empty)
             }
         }
     });
     for (at, item, donor, probe) in results {
         tally.searches += usize::from(!matches!(probe, Probe::Skipped));
-        tally.searches_empty += usize::from(matches!(probe, Probe::Empty | Probe::RetriedEmpty));
+        tally.searches_empty += usize::from(matches!(probe, Probe::Empty));
         if let Some(s) = story_mut(file, &at) {
             if adopt(s, item.as_ref(), donor.as_ref()) {
                 tally.bing_title += 1;
-                tally.retries_helped += usize::from(matches!(probe, Probe::Retried));
             }
         }
     }
-}
-
-fn fails_maxed(f: &AtomicUsize) -> bool {
-    f.load(SeqCst) >= MAX_BING_FAILS
 }
 
 /// How a headline search went, for the log.
 enum Probe {
     Skipped,
     Answered,
-    Retried,
     Empty,
-    RetriedEmpty,
 }
 
 pub fn enrich(file: &mut NewsFile, cache: &HashMap<String, (String, String)>, sources: &Sources) {
@@ -550,7 +532,7 @@ pub fn enrich(file: &mut NewsFile, cache: &HashMap<String, (String, String)>, so
     };
     eprintln!("enrich: page reads: {}; still without description: {}", top(&outcomes.lock().unwrap(), 8), top(&bare, 8));
     println!(
-        "enrich: reused {}/{total} from live site; newly filled {} (Bing section feeds {}, other feeds {}, Bing headline search {} of {} searches, {} empty, {} saved by retry, Google {}); real links {real}/{total}; described {described}/{total} (page {}, feed snippet {}); feeds ok {}/{}; {:.0}s",
+        "enrich: reused {}/{total} from live site; newly filled {} (Bing section feeds {}, other feeds {}, Bing headline search {} of {} searches, {} empty, Google {}); real links {real}/{total}; described {described}/{total} (page {}, feed snippet {}); feeds ok {}/{}; {:.0}s",
         tally.reused,
         tally.bing_section + tally.other_feed + tally.bing_title + tally.google_links,
         tally.bing_section,
@@ -558,7 +540,6 @@ pub fn enrich(file: &mut NewsFile, cache: &HashMap<String, (String, String)>, so
         tally.bing_title,
         tally.searches,
         tally.searches_empty,
-        tally.retries_helped,
         tally.google_links,
         tally.google_descs,
         tally.summary_descs,
@@ -705,30 +686,6 @@ mod tests {
         assert_eq!(l[1].link, "https://own.example/ports");
         assert!(l[1].description.starts_with("Container volumes"));
         assert_eq!(t.bing_title, 2);
-    }
-
-    #[test]
-    fn empty_answer_to_a_long_headline_is_retried_with_its_first_words() {
-        let title = "Port volumes hit a record high this month as shipping lines add capacity at several terminals";
-        let feed = rss(&[(title, "https://pub.example/ports", "Container volumes at major ports reached a record in November, officials said.")]);
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", l.local_addr().unwrap());
-        thread::spawn(move || {
-            for mut s in l.incoming().flatten() {
-                let mut buf = [0u8; 4096];
-                let n = s.read(&mut buf).unwrap_or(0);
-                let line = String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("").to_string();
-                // Long queries get an empty feed, short ones the real one.
-                let body = if line.len() > 80 { rss(&[]) } else { feed.clone() };
-                let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
-            }
-        });
-        let mut file = file_with(vec![story(title, google("G1"))], vec![]);
-        let sources = Sources { bing_title: HashMap::from([("india".to_string(), format!("{base}/search?q={{q}}"))]), ..Default::default() };
-        let mut t = Tally::default();
-        match_by_headline(&mut file, &sources, &mut t, &Arc::new(AtomicUsize::new(0)));
-        assert_eq!(file.sectors[0].stories["india"][0].link, "https://pub.example/ports");
-        assert_eq!((t.searches, t.searches_empty, t.retries_helped, t.bing_title), (1, 0, 1, 1));
     }
 
     #[test]
