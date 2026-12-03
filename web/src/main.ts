@@ -20,7 +20,7 @@ let io: IntersectionObserver | null = null;
 
 function reveal(fresh: boolean): void {
   io?.disconnect();
-  const els = $('main').querySelectorAll('.rv, .mood');
+  const els = $('main').querySelectorAll('.rv');
   if (reduced() || !fresh || !('IntersectionObserver' in window)) {
     els.forEach((e) => e.classList.add('in'));
     return;

@@ -1,4 +1,4 @@
-import { ago, esc, matches, MOOD_LABEL, moodCounts } from './logic';
+import { ago, esc, matches, MOOD_LABEL } from './logic';
 import { odo } from './odometer';
 import type { MoodFilter, News, SavedStory, State, Story } from './types';
 
@@ -63,25 +63,13 @@ const words = (text: string) =>
 function overview(c: Ctx): string {
   const { data, state } = c;
   const region = state.region;
-  const totals = { positive: 0, neutral: 0, negative: 0 };
   const outlets = new Set<string>();
-  const rows = data.sectors
-    .map((s) => {
-      const list = s.stories[region] ?? [];
-      const m = moodCounts(list);
-      totals.positive += m.positive;
-      totals.neutral += m.neutral;
-      totals.negative += m.negative;
-      list.forEach((x) => outlets.add(x.source));
-      const t = list.length;
-      const d = t || 1;
-      return `<button class="row" data-view="${esc(s.id)}"><span class="name">${esc(s.name)}</span>
-      <span class="track" title="${m.positive} positive, ${m.neutral} neutral, ${m.negative} negative">
-      <i style="--w:${(m.positive / d) * 100}%"></i><i style="--w:${(m.neutral / d) * 100}%"></i><i style="--w:${(m.negative / d) * 100}%"></i></span>
-      <span class="num">${odo(t, `row-${s.id}`)}</span></button>`;
-    })
-    .join('');
-  const all = totals.positive + totals.neutral + totals.negative;
+  let all = 0;
+  for (const s of data.sectors) {
+    const list = s.stories[region] ?? [];
+    all += list.length;
+    list.forEach((x) => outlets.add(x.source));
+  }
   const date = new Date(data.generated_at).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' });
   const regionName = data.regions[region] ?? region;
   let html = `<section class="hero"><div class="hero-inner" id="heroInner">
@@ -92,9 +80,7 @@ function overview(c: Ctx): string {
       <div class="stat"><b>${odo(all, 'st-stories')}</b><span>stories</span></div>
       <div class="stat"><b>${odo(data.sectors.length, 'st-sectors')}</b><span>sectors</span></div>
       <div class="stat"><b>${odo(outlets.size, 'st-outlets')}</b><span>outlets</span></div>
-    </div></div></section>
-  <section class="mood rv"><h2>Mood of the news</h2><p class="sub">How each sector reads today. Select a sector to open it.</p>${rows}
-  <div class="legend"><span><i style="background:var(--pos)"></i>Positive ${odo(totals.positive, 'lg-pos')}</span><span><i style="background:var(--neu)"></i>Neutral ${odo(totals.neutral, 'lg-neu')}</span><span><i style="background:var(--neg)"></i>Negative ${odo(totals.negative, 'lg-neg')}</span></div></section>`;
+    </div></div></section>`;
   html += data.sectors
     .map((s) => {
       const list = s.stories[region] ?? [];
