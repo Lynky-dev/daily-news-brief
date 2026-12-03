@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ago, esc, isWebUrl, matches, moodCounts, trendGroups } from '../src/logic';
+import { ago, esc, isWebUrl, matches, moodCounts, isStale, trendGroups } from '../src/logic';
 import type { Story } from '../src/types';
 
 const s = (over: Partial<Story> = {}): Story => ({
@@ -38,5 +38,11 @@ describe('logic', () => {
     expect(trendGroups(t, 'world')).toHaveLength(2);
     expect(trendGroups(t, 'india')).toHaveLength(2);
     expect(trendGroups(null, 'india')).toHaveLength(0);
+  });
+  it('flags old or invalid data as stale', () => {
+    const now = new Date('2026-12-03T12:00:00Z').getTime();
+    expect(isStale('2026-12-03T10:00:00Z', now)).toBe(false);
+    expect(isStale('2026-12-03T08:00:00Z', now)).toBe(true);
+    expect(isStale('not a date', now)).toBe(true);
   });
 });

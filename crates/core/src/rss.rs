@@ -8,6 +8,21 @@ fn child_text(node: roxmltree::Node, name: &str) -> Option<String> {
         .map(|c| c.descendants().filter(|d| d.is_text()).filter_map(|d| d.text()).collect::<String>())
 }
 
+/// Bing wraps article links in a redirect (…apiclick.aspx?…&url=<real link>&…). Return the real link.
+pub fn unwrap_redirect(link: &str) -> String {
+    if link.contains("bing.com/news/apiclick") {
+        if let Ok(u) = url::Url::parse(link) {
+            if let Some((_, real)) = u.query_pairs().find(|(k, _)| k == "url") {
+                let real = real.to_string();
+                if real.starts_with("https://") || real.starts_with("http://") {
+                    return real;
+                }
+            }
+        }
+    }
+    link.to_string()
+}
+
 /// Parse one RSS document into raw items. Items without a title or link are skipped.
 pub fn parse_feed(xml: &[u8]) -> Result<Vec<RawItem>, String> {
     let text = String::from_utf8_lossy(xml);
@@ -15,11 +30,12 @@ pub fn parse_feed(xml: &[u8]) -> Result<Vec<RawItem>, String> {
     let mut items = Vec::new();
     for it in doc.descendants().filter(|n| n.is_element() && n.tag_name().name() == "item") {
         let title = clean(&child_text(it, "title").unwrap_or_default());
-        let link = child_text(it, "link").unwrap_or_default().trim().to_string();
+        let link = unwrap_redirect(child_text(it, "link").unwrap_or_default().trim());
         if title.is_empty() || link.is_empty() {
             continue;
         }
-        let source = clean(&child_text(it, "source").unwrap_or_default());
+        // Google uses <source>; Bing uses <News:Source>.
+        let source = clean(&child_text(it, "source").or_else(|| child_text(it, "Source")).unwrap_or_default());
         let (title, source) = split_source(&title, &source);
         let mut desc = clean(&child_text(it, "description").unwrap_or_default());
         let head: String = title.to_lowercase().chars().take(40).collect();
@@ -54,6 +70,16 @@ mod tests {
 <description>India added record solar capacity this quarter, officials said on Monday.</description>
 <pubDate>Mon, 30 Nov 2026 10:00:00 +0530</pubDate></item>
 </channel></rss>"#;
+
+    #[test]
+    fn unwraps_bing_links_and_reads_news_source() {
+        let l = "http://www.bing.com/news/apiclick.aspx?ref=FexRss&aid=&tid=1&url=https%3a%2f%2fexample.com%2fstory%3fid%3d7&c=9";
+        assert_eq!(unwrap_redirect(l), "https://example.com/story?id=7");
+        assert_eq!(unwrap_redirect("https://e.com/x"), "https://e.com/x");
+        assert_eq!(unwrap_redirect("http://www.bing.com/news/apiclick.aspx?url=javascript%3aalert(1)"), "http://www.bing.com/news/apiclick.aspx?url=javascript%3aalert(1)");
+        let xml = r#"<rss xmlns:News="https://www.bing.com/news"><channel><item><title>Markets rally</title><link>https://e.com/9</link><News:Source>Reuters</News:Source></item></channel></rss>"#;
+        assert_eq!(parse_feed(xml.as_bytes()).unwrap()[0].source, "Reuters");
+    }
 
     #[test]
     fn parses_items_and_skips_empty() {

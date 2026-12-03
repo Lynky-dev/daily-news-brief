@@ -40,6 +40,9 @@ struct Region {
     params: String,
     #[serde(default)]
     extra: String,
+    /// Bing market (e.g. en-IN) for the backup source. Empty = no backup.
+    #[serde(default)]
+    bing: String,
 }
 #[derive(Deserialize)]
 struct SectorCfg {
@@ -47,6 +50,9 @@ struct SectorCfg {
     name: String,
     query: String,
 }
+
+/// Fewer than this many Google results triggers the Bing backup for that section.
+const MIN_PRIMARY: usize = 3;
 
 fn fetch(url: &str) -> Option<Vec<u8>> {
     for n in 0..3u64 {
@@ -121,7 +127,7 @@ fn main() -> ExitCode {
                     fetch(&format!("https://news.google.com/rss/search?q={enc}&{}", reg.params))
                 }
             };
-            let items = match raw.map(|b| parse_feed(&b)) {
+            let mut items = match raw.map(|b| parse_feed(&b)) {
                 Some(Ok(items)) => items,
                 Some(Err(e)) => {
                     eprintln!("  bad XML for {}/{rid}: {e}", sec.id);
@@ -129,6 +135,17 @@ fn main() -> ExitCode {
                 }
                 None => vec![],
             };
+            // Backup source: when Google gives too little, add Bing News (free, no key).
+            if args.offline.is_none() && items.len() < MIN_PRIMARY && !reg.bing.is_empty() {
+                let enc: String = url::form_urlencoded::byte_serialize(sec.query.as_bytes()).collect();
+                let url = format!("https://www.bing.com/news/search?q={enc}&format=rss&setmkt={}", reg.bing);
+                if let Some(Ok(extra)) = fetch(&url).map(|b| parse_feed(&b)) {
+                    let cutoff = Utc::now() - chrono::Duration::hours(48);
+                    let extra: Vec<_> = extra.into_iter().filter(|i| i.published > cutoff).collect();
+                    println!("  backup {}/{rid}: +{} from Bing", sec.id, extra.len());
+                    items.extend(extra);
+                }
+            }
             if items.is_empty() {
                 failed += 1;
             }
@@ -148,8 +165,10 @@ fn main() -> ExitCode {
         }
     }
 
-    if total == 0 {
-        eprintln!("No stories fetched at all; leaving existing news.json untouched.");
+    // Safety net: never publish a mostly-empty site. A failed run keeps the last good deploy live.
+    let sections = cfg.sectors.len() * cfg.regions.len();
+    if total == 0 || (args.offline.is_none() && failed * 2 > sections) {
+        eprintln!("Only {} of {sections} sections have stories; refusing to publish.", sections - failed);
         return ExitCode::FAILURE;
     }
     if let Some(dir) = args.out.parent() {

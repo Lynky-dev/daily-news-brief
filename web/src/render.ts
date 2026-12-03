@@ -1,4 +1,4 @@
-import { ago, esc, isWebUrl, matches, MOOD_LABEL, trendGroups } from './logic';
+import { ago, esc, isStale, isWebUrl, matches, MOOD_LABEL, trendGroups } from './logic';
 import { odo } from './odometer';
 import type { MoodFilter, News, SavedStory, State, Story, Trending } from './types';
 
@@ -37,7 +37,7 @@ export function renderBar(c: Ctx): { seg: string; tabs: string } {
     .join('');
   const n = Object.keys(saved).length;
   const tab = (id: string, name: string, extra = '') =>
-    `<button data-view="${esc(id)}" class="${state.view === id ? 'on' : ''}">${name}${extra}</button>`;
+    `<button data-view="${esc(id)}" class="${state.view === id ? 'on' : ''}"${state.view === id ? ' aria-current="page"' : ''}>${name}${extra}</button>`;
   const tabs =
     tab('overview', 'Overview') +
     tab('saved', 'Saved', `<span class="ct">${odo(n, 'tab-saved')}</span>`) +
@@ -137,5 +137,5 @@ export function renderMain(c: Ctx): string {
 
 export function footerText(data: News): string {
   const d = new Date(data.generated_at);
-  return `Updated ${d.toLocaleString('en-IN', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST. Headlines link to the original publishers.`;
+  return `Updated ${d.toLocaleString('en-IN', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST. Headlines link to the original publishers.${isStale(data.generated_at) ? ' This page may be out of date; the next refresh is on its way.' : ''}`;
 }

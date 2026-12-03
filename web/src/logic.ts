@@ -35,3 +35,9 @@ export function isWebUrl(u: string): boolean {
 export function trendGroups<G extends { region: string; items: unknown[] }>(t: { groups: G[] } | null, region: string): G[] {
   return (t?.groups ?? []).filter((g) => g.items.length > 0 && (g.region === region || g.region === 'all'));
 }
+
+/** True when the data is older than `hours` (default 3). Bad dates count as stale. */
+export function isStale(iso: string, now: number = Date.now(), hours = 3): boolean {
+  const t = new Date(iso).getTime();
+  return Number.isNaN(t) || now - t > hours * 3600 * 1000;
+}

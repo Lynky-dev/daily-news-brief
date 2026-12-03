@@ -33,11 +33,8 @@ jobs:
             target
           key: cargo-${{ hashFiles('Cargo.lock') }}
       - name: Collect news and trends (Rust)
-        run: |
-          cargo run --release -p briefing-ingest || {
-            echo "Rust collector failed; using the Python fallback for news only."
-            python3 scripts/fetch_news.py
-          }
+        # Refuses to publish if most sections are empty, so a bad run keeps the last good site live.
+        run: cargo run --release -p briefing-ingest
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

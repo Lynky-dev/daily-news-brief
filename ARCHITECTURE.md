@@ -16,7 +16,7 @@ Free always-on servers do not really exist any more (Fly.io, Heroku and Koyeb ha
 | Part | What it does | Status |
 |---|---|---|
 | `crates/core` | Parse RSS, merge duplicate stories, mood. No network or files, so it also builds for the browser. | Built, 8 tests |
-| `crates/ingest` | Collector. Writes `docs/data/news.json` and `docs/data/trending.json` (Google Trends, Bluesky, Mastodon: free, no keys). Output checked identical to the old Python script on 208 sample stories. | Built |
+| `crates/ingest` | Collector with a Bing News backup per section when Google returns too little, and a safety net that refuses to publish if more than half the sections are empty (the last good site stays live). Writes `docs/data/news.json` and `docs/data/trending.json` (Google Trends, Bluesky, Mastodon: free, no keys). Output checked identical to the old Python script on 208 sample stories. | Built |
 | `web/` | TypeScript front end (Vite), keeping the current design and four styles. | Next |
 
 The old Python collector and workflow stay in place until the Rust collector has run once on GitHub.
