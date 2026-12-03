@@ -12,6 +12,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+static DEBUG_LEFT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(4);
+
+/// Print the first few failure reasons so a bad run explains itself in the log.
+fn dbg(msg: impl FnOnce() -> String) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if DEBUG_LEFT.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok() {
+        eprintln!("enrich debug: {}", msg());
+    }
+}
+
 const WORKERS: usize = 12;
 const BUDGET: Duration = Duration::from_secs(100);
 const UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 daily-news-brief";
@@ -47,15 +57,30 @@ fn resolve_google(a: &ureq::Agent, link: &str, gate: &Mutex<Instant>) -> Option<
     }
     let id = google_article_id(link)?;
     google_gate(gate);
-    let page = get_text(a, &format!("https://news.google.com/rss/articles/{id}"), 400_000)?;
-    let (sig, ts) = extract_sig_ts(&page)?;
+    let page = match a.get(&format!("https://news.google.com/rss/articles/{id}")).call() {
+        Ok(mut r) => read_capped(&mut r, 400_000),
+        Err(e) => {
+            dbg(|| format!("article page request failed: {e}"));
+            return None;
+        }
+    };
+    let Some((sig, ts)) = extract_sig_ts(&page) else {
+        dbg(|| format!("no signature in article page ({} bytes): {:.160}", page.len(), page.replace('\n', " ")));
+        return None;
+    };
     google_gate(gate);
     let mut r = a
         .post("https://news.google.com/_/DotsSplashUi/data/batchexecute")
         .header("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
         .send(batchexecute_body(&id, &ts, &sig))
+        .map_err(|e| dbg(|| format!("batchexecute request failed: {e}")))
         .ok()?;
-    parse_batchexecute(&read_capped(&mut r, 200_000))
+    let reply = read_capped(&mut r, 200_000);
+    let url = parse_batchexecute(&reply);
+    if url.is_none() {
+        dbg(|| format!("could not read link from reply: {:.200}", reply.replace('\n', " ")));
+    }
+    url
 }
 
 struct Job {
