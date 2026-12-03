@@ -37,9 +37,9 @@ const MAX_BLOCKS: usize = 6;
 /// Bing is left alone after this many failed or empty answers in a row.
 const MAX_BING_FAILS: usize = 8;
 /// Gap between per-headline Bing lookups, and time allowed for the feed and headline stages.
-const BING_GAP: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 600 });
+const BING_GAP: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 250 });
 const POOL_BUDGET: Duration = Duration::from_secs(40);
-const TITLE_BUDGET: Duration = Duration::from_secs(100);
+const TITLE_BUDGET: Duration = Duration::from_secs(60);
 const FETCH_WORKERS: usize = 6;
 
 /// Public RSS feeds of major outlets, read as one extra pool of real article links. A feed that is
