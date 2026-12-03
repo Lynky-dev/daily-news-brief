@@ -1,0 +1,82 @@
+{
+ "stories_per_section": 8,
+ "sectors": [
+  {
+   "id": "finance",
+   "name": "Finance",
+   "query": "finance OR banking OR stock market OR markets"
+  },
+  {
+   "id": "agriculture",
+   "name": "Agriculture",
+   "query": "agriculture OR farming OR crops OR agritech"
+  },
+  {
+   "id": "construction",
+   "name": "Construction",
+   "query": "construction OR infrastructure OR civil engineering"
+  },
+  {
+   "id": "marketing",
+   "name": "Marketing",
+   "query": "marketing OR advertising OR branding OR digital marketing"
+  },
+  {
+   "id": "ai-tech",
+   "name": "AI & Tech",
+   "query": "artificial intelligence OR AI models OR semiconductors OR big tech"
+  },
+  {
+   "id": "health",
+   "name": "Health",
+   "query": "healthcare OR pharma OR medical OR public health"
+  },
+  {
+   "id": "energy",
+   "name": "Energy",
+   "query": "energy OR solar OR oil and gas OR power sector"
+  },
+  {
+   "id": "real-estate",
+   "name": "Real Estate",
+   "query": "real estate OR housing OR property market"
+  },
+  {
+   "id": "manufacturing",
+   "name": "Manufacturing",
+   "query": "manufacturing OR factories OR industrial production"
+  },
+  {
+   "id": "logistics",
+   "name": "Logistics",
+   "query": "logistics OR supply chain OR shipping OR freight"
+  },
+  {
+   "id": "education",
+   "name": "Education",
+   "query": "education OR edtech OR universities OR schools"
+  },
+  {
+   "id": "startups",
+   "name": "Startups & Business",
+   "query": "startups OR funding round OR venture capital OR mergers acquisitions"
+  },
+  {
+   "id": "economy",
+   "name": "Policy & Economy",
+   "query": "economy OR inflation OR government policy OR trade"
+  }
+ ],
+ "regions": {
+  "india": {
+   "label": "India",
+   "params": "hl=en-IN&gl=IN&ceid=IN:en",
+   "extra": ""
+  },
+  "world": {
+   "label": "World",
+   "params": "hl=en-US&gl=US&ceid=US:en",
+   "extra": ""
+  }
+ }
+}

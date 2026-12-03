@@ -1,0 +1,33 @@
+name: Daily news refresh
+
+on:
+  schedule:
+    # 00:00 UTC = 5:30 AM IST. GitHub can run late, so this leaves a buffer before 7:00 AM.
+    - cron: "0 0 * * *"
+  workflow_dispatch: {}   # lets you press "Run workflow" manually
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch news
+        run: python scripts/fetch_news.py
+      - name: Save today's file and keep an archive
+        run: |
+          mkdir -p docs/data/archive
+          cp docs/data/news.json "docs/data/archive/$(date -u +%F).json"
+          ls docs/data/archive | sort | tail -n 30 | jq -R . | jq -s . > docs/data/archive/index.json
+          find docs/data/archive -name '20*.json' -mtime +30 -delete
+      - name: Commit and push
+        run: |
+          git config user.name "newsboard-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || (git commit -m "Daily news update" && git push)
