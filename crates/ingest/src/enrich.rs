@@ -220,15 +220,30 @@ fn is_google(link: &str) -> bool {
     link.contains("news.google.com")
 }
 
-/// Take the publisher's link, and its snippet when the story has no description yet.
-fn adopt(st: &mut Story, item: &RawItem) {
-    st.link = item.link.trim().to_string();
+/// Does this story still need a real link or a description?
+fn needs_work(s: &Story) -> bool {
+    is_google(&s.link) || s.description.is_empty()
+}
+
+/// Take the publisher's link (only while the story still points at Google) and a snippet (only while it
+/// has no description): the matched item's own, else one from another outlet on the same story.
+fn adopt(st: &mut Story, item: Option<&RawItem>, donor: Option<&RawItem>) -> bool {
+    let mut changed = false;
+    if let (true, Some(i)) = (is_google(&st.link), item) {
+        st.link = i.link.trim().to_string();
+        changed = true;
+    }
     if st.description.is_empty() {
-        let d = shorten(&item.summary, MAX_DESC);
-        if d.chars().count() >= MIN_DESC {
-            st.description = d;
+        for src in [item, donor].into_iter().flatten() {
+            let d = shorten(&src.summary, MAX_DESC);
+            if d.chars().count() >= MIN_DESC {
+                st.description = d;
+                changed = true;
+                break;
+            }
         }
     }
+    changed
 }
 
 fn fetch_feed(a: &ureq::Agent, url: &str) -> Result<Vec<RawItem>, String> {
@@ -268,15 +283,13 @@ where
 
 type At = (usize, String, usize);
 
-/// Every story that still points at Google News: where it is, and its headline.
-fn google_linked(file: &NewsFile) -> Vec<(At, String)> {
+/// Every story that still needs a link or a description: where it is, and its headline.
+fn needing_work(file: &NewsFile) -> Vec<(At, String)> {
     let mut v = Vec::new();
     for (si, sec) in file.sectors.iter().enumerate() {
         for (rid, list) in &sec.stories {
-            for (i, s) in list.iter().enumerate() {
-                if is_google(&s.link) {
-                    v.push(((si, rid.clone(), i), s.title.clone()));
-                }
+            for (i, s) in list.iter().enumerate().filter(|(_, s)| needs_work(s)) {
+                v.push(((si, rid.clone(), i), s.title.clone()));
             }
         }
     }
@@ -300,7 +313,7 @@ struct Tally {
     feeds_total: usize,
 }
 
-/// Stage 2: match unresolved stories against the Bing section feeds and the outlet feeds.
+/// Stage 2: match stories that still need a link or description against the Bing section feeds and the outlet feeds.
 fn match_from_feeds(file: &mut NewsFile, sources: &Sources, tally: &mut Tally, bing_fails: &AtomicUsize) {
     let jobs: Vec<(Option<(usize, String)>, String)> = sources
         .bing_sections
@@ -347,22 +360,28 @@ fn match_from_feeds(file: &mut NewsFile, sources: &Sources, tally: &mut Tally, b
     let shared = Pool::new(shared);
     for (si, sec) in file.sectors.iter_mut().enumerate() {
         for (rid, list) in sec.stories.iter_mut() {
-            for s in list.iter_mut().filter(|s| is_google(&s.link)) {
-                if let Some(m) = sections.get(&(si, rid.clone())).and_then(|p| p.best(&s.title)) {
-                    adopt(s, m);
-                    tally.bing_section += 1;
-                } else if let Some(m) = shared.best(&s.title) {
-                    adopt(s, m);
-                    tally.other_feed += 1;
+            let section = sections.get(&(si, rid.clone()));
+            for s in list.iter_mut() {
+                // The story's own section feed first, then the shared pool of everything else.
+                for (pool, in_section) in [(section, true), (Some(&shared), false)] {
+                    let Some(p) = pool.filter(|_| needs_work(s)) else { continue };
+                    let title = s.title.clone();
+                    if adopt(s, p.best(&title), p.best_described(&title, MIN_DESC)) {
+                        if in_section {
+                            tally.bing_section += 1;
+                        } else {
+                            tally.other_feed += 1;
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/// Stage 3: search Bing News for the headline of each story that is still unresolved.
+/// Stage 3: search Bing News for the headline of each story that still needs a link or description.
 fn match_by_headline(file: &mut NewsFile, sources: &Sources, tally: &mut Tally, bing_fails: &Arc<AtomicUsize>) {
-    let jobs: Vec<(At, String, String)> = google_linked(file)
+    let jobs: Vec<(At, String, String)> = needing_work(file)
         .into_iter()
         .filter_map(|(at, title)| sources.bing_title.get(&at.1).map(|tpl| (at, title, tpl.clone())))
         .collect();
@@ -373,26 +392,28 @@ fn match_by_headline(file: &mut NewsFile, sources: &Sources, tally: &mut Tally, 
     let fails = bing_fails.clone();
     let results = run_all(jobs, FETCH_WORKERS, TITLE_BUDGET, move |a, (at, title, tpl)| {
         if fails.load(SeqCst) >= MAX_BING_FAILS {
-            return (at, None);
+            return (at, None, None);
         }
         pace(&gate, BING_GAP);
         let q: String = url::form_urlencoded::byte_serialize(title.as_bytes()).collect();
         match fetch_feed(a, &tpl.replace("{q}", &q)) {
             Ok(items) if !items.is_empty() => {
                 fails.store(0, SeqCst);
-                (at, Pool::new(items).best(&title).cloned())
+                let pool = Pool::new(items);
+                (at, pool.best(&title).cloned(), pool.best_described(&title, MIN_DESC).cloned())
             }
             other => {
                 fails.fetch_add(1, SeqCst);
                 dbg(|| format!("Bing headline search gave nothing: {}", other.err().unwrap_or_else(|| "no items".into())));
-                (at, None)
+                (at, None, None)
             }
         }
     });
-    for (at, found) in results {
-        if let (Some(item), Some(s)) = (found, story_mut(file, &at)) {
-            adopt(s, &item);
-            tally.bing_title += 1;
+    for (at, item, donor) in results {
+        if let Some(s) = story_mut(file, &at) {
+            if adopt(s, item.as_ref(), donor.as_ref()) {
+                tally.bing_title += 1;
+            }
         }
     }
 }
@@ -417,7 +438,7 @@ pub fn enrich(file: &mut NewsFile, cache: &HashMap<String, (String, String)>, so
 
     // 2 and 3. Real links from Bing and outlet feeds. Plain feeds first, then one search per leftover.
     let bing_fails = Arc::new(AtomicUsize::new(0));
-    if !google_linked(file).is_empty() {
+    if !needing_work(file).is_empty() {
         match_from_feeds(file, sources, &mut tally, &bing_fails);
         match_by_headline(file, sources, &mut tally, &bing_fails);
     }
@@ -500,7 +521,7 @@ pub fn enrich(file: &mut NewsFile, cache: &HashMap<String, (String, String)>, so
     };
     eprintln!("enrich: page reads: {}; still without description: {}", top(&outcomes.lock().unwrap(), 8), top(&bare, 8));
     println!(
-        "enrich: reused {}/{total} from live site; newly resolved {} (Bing section feeds {}, other feeds {}, Bing headline search {}, Google {}); real links {real}/{total}; described {described}/{total} (page {}, feed snippet {}); feeds ok {}/{}; {:.0}s",
+        "enrich: reused {}/{total} from live site; newly filled {} (Bing section feeds {}, other feeds {}, Bing headline search {}, Google {}); real links {real}/{total}; described {described}/{total} (page {}, feed snippet {}); feeds ok {}/{}; {:.0}s",
         tally.reused,
         tally.bing_section + tally.other_feed + tally.bing_title + tally.google_links,
         tally.bing_section,
@@ -627,6 +648,31 @@ mod tests {
         assert!(file.sectors[0].stories["india"][0].description.starts_with("Bids open next week"));
         assert!(is_google(&file.sectors[0].stories["world"][0].link));
         assert_eq!(t.bing_title, 1);
+    }
+
+    #[test]
+    fn borrows_a_snippet_from_another_outlet_and_fills_stories_that_already_have_a_link() {
+        let (base, _) = serve(vec![(
+            "/search",
+            rss(&[
+                ("Port volumes hit a record high this month", "https://a.example/bare", ""),
+                ("Port volumes hit a record high this month, ministry says", "https://b.example/told", "Container volumes at major ports reached a record in November, officials said."),
+            ]),
+        )]);
+        let mut linked = story("Port volumes hit a record high this month", "https://own.example/ports".into());
+        linked.summary = "short".into();
+        let mut file = file_with(vec![story("Port volumes hit a record high this month", google("F1")), linked], vec![]);
+        let sources = Sources { bing_title: HashMap::from([("india".to_string(), format!("{base}/search?q={{q}}"))]), ..Default::default() };
+        let mut t = Tally::default();
+        match_by_headline(&mut file, &sources, &mut t, &Arc::new(AtomicUsize::new(0)));
+        let l = &file.sectors[0].stories["india"];
+        // Google story: link from the best match, snippet from the outlet that had one
+        assert_eq!(l[0].link, "https://a.example/bare");
+        assert!(l[0].description.starts_with("Container volumes"));
+        // already had a real link: keeps it, only gains a description
+        assert_eq!(l[1].link, "https://own.example/ports");
+        assert!(l[1].description.starts_with("Container volumes"));
+        assert_eq!(t.bing_title, 2);
     }
 
     #[test]

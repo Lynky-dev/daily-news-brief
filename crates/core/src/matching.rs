@@ -50,10 +50,20 @@ impl Pool {
 
     /// The most similar item, if it clears both bars. The first one wins a tie.
     pub fn best(&self, title: &str) -> Option<&RawItem> {
+        self.scan(title, 0)
+    }
+
+    /// The most similar item that also carries a snippet of at least `min_chars`: the same story as
+    /// told by another outlet, used when the best match has no snippet of its own.
+    pub fn best_described(&self, title: &str, min_chars: usize) -> Option<&RawItem> {
+        self.scan(title, min_chars)
+    }
+
+    fn scan(&self, title: &str, min_summary: usize) -> Option<&RawItem> {
         let tk = tokens(&strip_outlet(title));
         let mut best: Option<(f64, &RawItem)> = None;
         for (ptk, item) in &self.items {
-            if tk.intersection(ptk).count() < MIN_SHARED {
+            if tk.intersection(ptk).count() < MIN_SHARED || item.summary.chars().count() < min_summary {
                 continue;
             }
             let score = jaccard(&tk, ptk);
@@ -92,6 +102,19 @@ mod tests {
             item("Solar tender opens in Gujarat for 500 MW with storage", "https://a.com/close", ""),
         ]);
         assert_eq!(pool.best("Solar tender opens in Gujarat for 500 MW with storage").unwrap().link, "https://a.com/close");
+    }
+
+    #[test]
+    fn described_match_borrows_a_snippet_from_another_outlet() {
+        let pool = Pool::new(vec![
+            item("Port volumes hit a record high this month", "https://a.com/bare", ""),
+            item("Port volumes hit a record high this month, ministry says", "https://b.com/told", "Container volumes at major ports reached a record in November."),
+            item("Weather turns cold across the north this week", "https://c.com/other", "A long snippet about something else entirely, not related at all."),
+        ]);
+        let t = "Port volumes hit a record high this month";
+        assert_eq!(pool.best(t).unwrap().link, "https://a.com/bare");
+        assert_eq!(pool.best_described(t, 40).unwrap().link, "https://b.com/told");
+        assert!(pool.best_described("Weather turns cold across the north", 200).is_none());
     }
 
     #[test]
