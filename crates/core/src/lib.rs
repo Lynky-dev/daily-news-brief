@@ -3,6 +3,7 @@
 
 pub mod dedupe;
 pub mod model;
+pub mod preview;
 pub mod rss;
 pub mod text;
 pub mod trending;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ago, esc, isWebUrl, matches, moodCounts, isStale, trendGroups } from '../src/logic';
+import { ago, esc, isWebUrl, matches, moodCounts, isStale, originOf, previewText, trendGroups } from '../src/logic';
 import type { Story } from '../src/types';
 
 const s = (over: Partial<Story> = {}): Story => ({
@@ -44,5 +44,15 @@ describe('logic', () => {
     expect(isStale('2026-12-03T10:00:00Z', now)).toBe(false);
     expect(isStale('2026-12-03T08:00:00Z', now)).toBe(true);
     expect(isStale('not a date', now)).toBe(true);
+  });
+  it('prefers the page description over the feed summary', () => {
+    expect(previewText({ description: ' From the page ', summary: 'feed' })).toBe('From the page');
+    expect(previewText({ summary: ' feed ' })).toBe('feed');
+    expect(previewText({ description: '', summary: '' })).toBe('');
+  });
+  it('gives the origin of web links only', () => {
+    expect(originOf('https://www.thehindu.com/a/b?x=1')).toBe('https://www.thehindu.com');
+    expect(originOf('javascript:alert(1)')).toBe('');
+    expect(originOf('not a url')).toBe('');
   });
 });

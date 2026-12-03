@@ -1,5 +1,6 @@
 import './styles.css';
-import { footerText, renderBar, renderMain, type Ctx } from './render';
+import { footerText, renderBar, renderMain, storyPanel, type Ctx } from './render';
+import { originOf } from './logic';
 import { rollAll } from './odometer';
 import { loadSaved, storeSaved } from './store';
 import type { MoodFilter, News, SavedStory, State, Story, Trending } from './types';
@@ -82,7 +83,90 @@ function toggleSave(link: string): void {
   }
   storeSaved(saved);
   render();
+  syncPanelSave(link);
 }
+
+// ---- Story panel: opens from data already on the page, so there is no network wait ----
+const panel = document.getElementById('panel') as HTMLDialogElement;
+let panelLink = '';
+let panelPushed = false;
+
+function warmUp(link: string): void {
+  const origin = originOf(link);
+  document.getElementById('warm')?.remove();
+  if (!origin) return;
+  const l = document.createElement('link');
+  l.id = 'warm';
+  l.rel = 'preconnect';
+  l.href = origin;
+  document.head.appendChild(l);
+}
+
+function openStory(link: string): void {
+  const found = findStory(link);
+  if (!found || !data) return;
+  panelLink = link;
+  panel.innerHTML = storyPanel(found.story, found.sector, data.regions[found.region] ?? found.region, Boolean(saved[link]));
+  warmUp(link);
+  if (!panel.open) {
+    panel.showModal();
+    history.pushState({ panel: 1 }, '');
+    panelPushed = true;
+  }
+  panel.scrollTop = 0;
+}
+
+function syncPanelSave(link: string): void {
+  if (!panel.open || panelLink !== link) return;
+  const b = document.getElementById('pSave');
+  if (!b) return;
+  b.textContent = saved[link] ? 'Saved' : 'Save';
+  b.setAttribute('aria-pressed', String(Boolean(saved[link])));
+}
+
+function note(text: string): void {
+  const n = document.getElementById('pNote');
+  if (n) n.textContent = text;
+}
+
+async function shareStory(): Promise<void> {
+  const found = findStory(panelLink);
+  if (!found) return;
+  const { title, link } = found.story;
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title, text: title, url: link });
+    } catch {
+      /* the person closed the share sheet; nothing to do */
+    }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(link);
+    note('Link copied.');
+  } catch {
+    note('Could not copy. Long-press the Open source button to copy the link.');
+  }
+}
+
+panel.addEventListener('click', (e) => {
+  const t = e.target as Element;
+  if (t === panel || t.closest('[data-close]')) panel.close();
+  else if (t.closest('#pShare')) void shareStory();
+  else if (t.closest('#pSave')) toggleSave(panelLink);
+});
+panel.addEventListener('close', () => {
+  if (panelPushed) {
+    panelPushed = false;
+    if (history.state?.panel) history.back();
+  }
+});
+addEventListener('popstate', () => {
+  if (panel.open) {
+    panelPushed = false;
+    panel.close();
+  }
+});
 
 function render(): void {
   if (!data) return;
@@ -123,12 +207,18 @@ function render(): void {
   main.querySelectorAll<HTMLButtonElement>('.star').forEach((b) => {
     b.onclick = (e) => {
       e.preventDefault();
+      e.stopPropagation();
       toggleSave(b.dataset.link ?? '');
     };
   });
 }
 
 document.addEventListener('click', (e) => {
+  const opener = (e.target as Element).closest<HTMLElement>('[data-open]');
+  if (opener?.dataset.open) {
+    openStory(opener.dataset.open);
+    return;
+  }
   const t = (e.target as Element).closest<HTMLElement>('[data-view],[data-region],[data-filter]');
   if (!t) return;
   if (t.dataset.region) state.region = t.dataset.region;

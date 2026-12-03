@@ -41,6 +41,7 @@ pub fn merge_duplicates(items: Vec<RawItem>) -> Vec<Story> {
                 link: g.item.link.clone(),
                 source: g.item.source.clone(),
                 summary: g.item.summary.clone(),
+                description: String::new(),
                 published: g.item.published.to_rfc3339(),
                 outlets: g.outlets.len() as u32,
                 also_covered_by: also,

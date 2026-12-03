@@ -71,13 +71,13 @@
     "india": {
       "label": "India",
       "params": "hl=en-IN&gl=IN&ceid=IN:en",
-      "extra": "",
+      "extra": "India",
       "bing": "en-IN"
     },
     "world": {
       "label": "World",
       "params": "hl=en-US&gl=US&ceid=US:en",
-      "extra": "",
+      "extra": "-India",
       "bing": "en-US"
     }
   }

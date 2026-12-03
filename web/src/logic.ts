@@ -41,3 +41,18 @@ export function isStale(iso: string, now: number = Date.now(), hours = 3): boole
   const t = new Date(iso).getTime();
   return Number.isNaN(t) || now - t > hours * 3600 * 1000;
 }
+
+/** What the panel shows as the short description, or '' when there is nothing useful. */
+export function previewText(s: { description?: string; summary: string }): string {
+  return (s.description && s.description.trim()) || s.summary.trim();
+}
+
+/** Origin of a web link (for preconnect), or '' if it is not a web link. */
+export function originOf(u: string): string {
+  try {
+    const x = new URL(u);
+    return x.protocol === 'https:' || x.protocol === 'http:' ? x.origin : '';
+  } catch {
+    return '';
+  }
+}

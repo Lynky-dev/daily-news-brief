@@ -7,6 +7,8 @@ export interface Story {
   link: string;
   source: string;
   summary: string;
+  /** Short description read from the article page. May be empty. */
+  description?: string;
   published: string;
   outlets: number;
   also_covered_by: string[];

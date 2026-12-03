@@ -8,6 +8,9 @@ pub struct Story {
     pub link: String,
     pub source: String,
     pub summary: String,
+    /// Short description read from the article page at collection time. Empty if none.
+    #[serde(default)]
+    pub description: String,
     pub published: String,
     #[serde(default)]
     pub outlets: u32,

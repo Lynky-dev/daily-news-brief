@@ -1,6 +1,8 @@
 //! Daily news collector. Live: fetches Google News RSS per sector and region.
 //! Offline: reads <sector>_<region>.xml from a folder (for tests).
 
+mod enrich;
+
 use briefing_core::{
     dedupe::merge_duplicates,
     rss::parse_feed,
@@ -137,7 +139,8 @@ fn main() -> ExitCode {
             };
             // Backup source: when Google gives too little, add Bing News (free, no key).
             if args.offline.is_none() && items.len() < MIN_PRIMARY && !reg.bing.is_empty() {
-                let enc: String = url::form_urlencoded::byte_serialize(sec.query.as_bytes()).collect();
+                let q = format!("({}) {}", sec.query, reg.extra);
+                let enc: String = url::form_urlencoded::byte_serialize(q.trim().as_bytes()).collect();
                 let url = format!("https://www.bing.com/news/search?q={enc}&format=rss&setmkt={}", reg.bing);
                 if let Some(Ok(extra)) = fetch(&url).map(|b| parse_feed(&b)) {
                     let cutoff = Utc::now() - chrono::Duration::hours(48);
@@ -165,11 +168,28 @@ fn main() -> ExitCode {
         }
     }
 
+    // India and World must differ. Report how many stories appear in both.
+    let mut shared = 0usize;
+    for sec in &file.sectors {
+        let mut seen = std::collections::HashSet::new();
+        for list in sec.stories.values() {
+            for st in list {
+                if !seen.insert(st.title.to_lowercase()) {
+                    shared += 1;
+                }
+            }
+        }
+    }
+    println!("overlap: {shared} stories appear in more than one region");
+
     // Safety net: never publish a mostly-empty site. A failed run keeps the last good deploy live.
     let sections = cfg.sectors.len() * cfg.regions.len();
     if total == 0 || (args.offline.is_none() && failed * 2 > sections) {
         eprintln!("Only {} of {sections} sections have stories; refusing to publish.", sections - failed);
         return ExitCode::FAILURE;
+    }
+    if args.offline.is_none() {
+        enrich::enrich(&mut file);
     }
     if let Some(dir) = args.out.parent() {
         let _ = fs::create_dir_all(dir);

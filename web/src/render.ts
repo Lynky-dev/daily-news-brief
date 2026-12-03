@@ -1,4 +1,4 @@
-import { ago, esc, isStale, isWebUrl, matches, MOOD_LABEL, trendGroups } from './logic';
+import { ago, esc, isStale, isWebUrl, matches, MOOD_LABEL, previewText, trendGroups } from './logic';
 import { odo } from './odometer';
 import type { MoodFilter, News, SavedStory, State, Story, Trending } from './types';
 
@@ -21,11 +21,12 @@ function card(c: Ctx, s: Story | SavedStory, sector: string, region: string, sav
       : 'Single source';
   const label = isSaved ? 'Remove bookmark' : 'Save for later';
   const where = savedView ? `${esc(sector)} · ${esc(c.data.regions[region] ?? region)} · ` : '';
-  return `<article class="card rv" style="--d:${Math.min(idx % 6, 5) * 70}ms">
+  const text = previewText(s);
+  return `<article class="card rv" style="--d:${Math.min(idx % 6, 5) * 70}ms" data-open="${esc(s.link)}">
     <div class="top"><span class="tag ${s.sentiment}"><i></i>${MOOD_LABEL[s.sentiment]}</span><span>${esc(s.source)} · ${ago(s.published)}</span>
       <button class="star ${isSaved ? 'on' : ''} ${c.justSaved === s.link ? 'pop' : ''}" title="${label}" aria-label="${label}" aria-pressed="${isSaved}" data-link="${esc(s.link)}">${BOOKMARK(isSaved)}</button></div>
-    <h3><a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.title)}</a></h3>
-    ${s.summary ? `<p>${esc(s.summary)}</p>` : ''}
+    <h3><button class="open" data-open="${esc(s.link)}" aria-haspopup="dialog">${esc(s.title)}</button></h3>
+    ${text ? `<p>${esc(text)}</p>` : ''}
     <div class="meta">${where}${outlets}</div>
   </article>`;
 }
@@ -138,4 +139,23 @@ export function renderMain(c: Ctx): string {
 export function footerText(data: News): string {
   const d = new Date(data.generated_at);
   return `Updated ${d.toLocaleString('en-IN', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST. Headlines link to the original publishers.${isStale(data.generated_at) ? ' This page may be out of date; the next refresh is on its way.' : ''}`;
+}
+
+const ARROW = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>`;
+const SHARE = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>`;
+
+/** Contents of the story panel. Everything comes from data already on the page, so opening is instant. */
+export function storyPanel(s: Story | SavedStory, sector: string, regionName: string, isSaved: boolean): string {
+  const text = previewText(s);
+  const also = s.outlets > 1 && s.also_covered_by.length ? `<p class="p-also">Also covered by ${s.also_covered_by.map(esc).join(', ')}.</p>` : '';
+  const open = isWebUrl(s.link)
+    ? `<a class="btn primary" id="pOpen" href="${esc(s.link)}" target="_blank" rel="noopener noreferrer">Open source ${ARROW}</a>`
+    : '';
+  return `<div class="p-head"><span class="p-eyebrow">${esc(sector)} · ${esc(regionName)}</span><button class="p-x" data-close aria-label="Close">&times;</button></div>
+    <h2 id="pTitle">${esc(s.title)}</h2>
+    <p class="p-meta"><span class="tag ${s.sentiment}"><i></i>${MOOD_LABEL[s.sentiment]}</span><span>${esc(s.source)} · ${ago(s.published)}</span></p>
+    <p class="p-desc">${text ? esc(text) : 'No preview is available for this story. Open the source to read it.'}</p>
+    ${also}
+    <div class="p-actions">${open}<button class="btn" id="pShare" type="button">${SHARE} Share</button><button class="btn" id="pSave" type="button" aria-pressed="${isSaved}">${isSaved ? 'Saved' : 'Save'}</button></div>
+    <p class="p-note" id="pNote" role="status" aria-live="polite"></p>`;
 }
