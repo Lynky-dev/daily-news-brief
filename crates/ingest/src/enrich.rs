@@ -95,6 +95,19 @@ fn get_text(a: &ureq::Agent, url: &str, cap: u64) -> Option<String> {
     Some(read_capped(&mut r, cap))
 }
 
+/// Why article pages gave no description, counted per run so the log shows what to fix.
+type Outcomes = Mutex<HashMap<String, usize>>;
+
+fn note(o: &Outcomes, what: &str) {
+    *o.lock().unwrap().entry(what.to_string()).or_insert(0) += 1;
+}
+
+/// Short label for a failed request: the HTTP status, or the first words of the error.
+fn why(e: &ureq::Error) -> String {
+    let t = e.to_string();
+    t.strip_prefix("http status: ").map(|c| format!("HTTP {c}")).unwrap_or_else(|| t.chars().take(24).collect())
+}
+
 /// Keep Google's servers happy: one lookup every 600 ms across all workers.
 fn google_gate(gate: &Mutex<Instant>) {
     pace(gate, GOOGLE_GAP);
@@ -162,11 +175,21 @@ struct Done {
     desc: Option<String>,
 }
 
-fn work(a: &ureq::Agent, job: &Job, gate: &Mutex<Instant>, blocks: &AtomicUsize) -> Done {
+fn work(a: &ureq::Agent, job: &Job, gate: &Mutex<Instant>, blocks: &AtomicUsize, outcomes: &Outcomes) -> Done {
     let is_google = job.story.link.contains("news.google.com");
     let link = if is_google { resolve_google(a, &job.story.link, gate, blocks) } else { None };
     let page_url = link.clone().or_else(|| (!is_google).then(|| job.story.link.clone()));
-    let desc = page_url.and_then(|u| get_text(a, &u, 300_000)).and_then(|h| extract_description(&h, &job.story.title));
+    let desc = page_url.and_then(|u| match a.get(&u).call() {
+        Ok(mut r) => {
+            let d = extract_description(&read_capped(&mut r, 300_000), &job.story.title);
+            note(outcomes, if d.is_some() { "page ok" } else { "page without usable description" });
+            d
+        }
+        Err(e) => {
+            note(outcomes, &format!("page {}", why(&e)));
+            None
+        }
+    });
     Done { at: job.at.clone(), link, desc }
 }
 
@@ -413,16 +436,17 @@ pub fn enrich(file: &mut NewsFile, cache: &HashMap<String, (String, String)>, so
     let queue = Arc::new(Mutex::new(jobs));
     let gate = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(1)));
     let blocks = Arc::new(AtomicUsize::new(0));
+    let outcomes = Arc::new(Outcomes::default());
     let (tx, rx) = mpsc::channel::<Done>();
     let stage = Instant::now();
     let handles: Vec<_> = (0..WORKERS)
         .map(|_| {
-            let (queue, gate, blocks, tx) = (queue.clone(), gate.clone(), blocks.clone(), tx.clone());
+            let (queue, gate, blocks, outcomes, tx) = (queue.clone(), gate.clone(), blocks.clone(), outcomes.clone(), tx.clone());
             thread::spawn(move || {
                 let a = agent();
                 while stage.elapsed() <= BUDGET {
                     let Some(job) = queue.lock().unwrap().pop() else { break };
-                    let _ = tx.send(work(&a, &job, &gate, &blocks));
+                    let _ = tx.send(work(&a, &job, &gate, &blocks, &outcomes));
                 }
             })
         })
@@ -458,12 +482,23 @@ pub fn enrich(file: &mut NewsFile, cache: &HashMap<String, (String, String)>, so
     }
 
     let (mut real, mut described) = (0usize, 0usize);
+    let mut bare: HashMap<String, usize> = HashMap::new();
     for sec in &file.sectors {
         for s in sec.stories.values().flatten() {
             real += usize::from(!is_google(&s.link));
             described += usize::from(!s.description.is_empty());
+            if s.description.is_empty() {
+                let host = s.link.split('/').nth(2).unwrap_or("?").trim_start_matches("www.").to_string();
+                *bare.entry(host).or_insert(0) += 1;
+            }
         }
     }
+    let top = |m: &HashMap<String, usize>, n: usize| {
+        let mut v: Vec<_> = m.iter().collect();
+        v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        v.into_iter().take(n).map(|(k, c)| format!("{k} {c}")).collect::<Vec<_>>().join(", ")
+    };
+    eprintln!("enrich: page reads: {}; still without description: {}", top(&outcomes.lock().unwrap(), 8), top(&bare, 8));
     println!(
         "enrich: reused {}/{total} from live site; newly resolved {} (Bing section feeds {}, other feeds {}, Bing headline search {}, Google {}); real links {real}/{total}; described {described}/{total} (page {}, feed snippet {}); feeds ok {}/{}; {:.0}s",
         tally.reused,
