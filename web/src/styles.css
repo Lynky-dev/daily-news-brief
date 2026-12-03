@@ -113,3 +113,13 @@ footer{padding:48px 0 72px;color:var(--mute);font-size:13px}
   .brand{font-size:16px}
   .bar-top{gap:10px}
 }
+
+.stamp{margin-left:auto;font-size:13px;color:var(--mute)}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:clamp(20px,3vw,40px);padding-top:8px}
+.tcol h3{margin:0 0 10px;font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--mute)}
+.tcol ol{list-style:none;margin:0;padding:0;counter-reset:t}
+.tcol li{counter-increment:t;display:grid;grid-template-columns:22px 1fr;column-gap:6px;padding:9px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.35}
+.tcol li::before{content:counter(t);color:var(--mute);font-variant-numeric:tabular-nums}
+.tcol li a{color:var(--ink);text-decoration:none}
+.tcol li a:hover{color:var(--blue)}
+.tcol li span{grid-column:2;font-size:13px;color:var(--mute)}

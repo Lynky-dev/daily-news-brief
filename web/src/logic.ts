@@ -25,3 +25,13 @@ export function moodCounts(stories: Story[]): Record<Mood, number> {
   for (const s of stories) c[s.sentiment]++;
   return c;
 }
+
+/** Only plain web links may become href values. */
+export function isWebUrl(u: string): boolean {
+  return /^https?:\/\//i.test(u);
+}
+
+/** Groups for a region, with empty ones dropped. "all" groups show in every region. */
+export function trendGroups<G extends { region: string; items: unknown[] }>(t: { groups: G[] } | null, region: string): G[] {
+  return (t?.groups ?? []).filter((g) => g.items.length > 0 && (g.region === region || g.region === 'all'));
+}

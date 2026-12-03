@@ -1,7 +1,13 @@
 //! Daily news collector. Live: fetches Google News RSS per sector and region.
 //! Offline: reads <sector>_<region>.xml from a folder (for tests).
 
-use briefing_core::{dedupe::merge_duplicates, rss::parse_feed, text::sentiment, NewsFile, SectorOut};
+use briefing_core::{
+    dedupe::merge_duplicates,
+    rss::parse_feed,
+    text::sentiment,
+    trending::{parse_bluesky_topics, parse_google_trends_rss, parse_mastodon_links, TrendGroup, TrendItem, TrendingFile},
+    NewsFile, SectorOut,
+};
 use chrono::{FixedOffset, Utc};
 use clap::Parser;
 use indexmap::IndexMap;
@@ -18,6 +24,8 @@ struct Args {
     out: PathBuf,
     #[arg(long, default_value = "scripts/sectors.json")]
     config: PathBuf,
+    #[arg(long, default_value = "docs/data/trending.json")]
+    trending_out: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -56,6 +64,32 @@ fn fetch(url: &str) -> Option<Vec<u8>> {
         }
     }
     None
+}
+
+type Parser_ = fn(&[u8], usize) -> Result<Vec<TrendItem>, String>;
+
+/// Free, key-less trend sources. A source that fails is skipped; it never fails the run.
+fn collect_trending() -> TrendingFile {
+    let sources: [(&str, &str, &str, &str, Parser_); 4] = [
+        ("google-in", "Searching in India", "india", "https://trends.google.com/trending/rss?geo=IN", parse_google_trends_rss),
+        ("google-us", "Searching worldwide", "world", "https://trends.google.com/trending/rss?geo=US", parse_google_trends_rss),
+        ("bluesky", "Talked about on Bluesky", "all", "https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrendingTopics?limit=10", parse_bluesky_topics),
+        ("mastodon", "Shared on Mastodon", "all", "https://mastodon.social/api/v1/trends/links?limit=10", parse_mastodon_links),
+    ];
+    let mut groups = vec![];
+    for (id, label, region, url, parse) in sources {
+        let items = fetch(url).map(|b| parse(&b, 8)).unwrap_or_else(|| Err("no response".into()));
+        match items {
+            Ok(items) if !items.is_empty() => {
+                println!("trending {id:<10} {} items", items.len());
+                groups.push(TrendGroup { id: id.into(), label: label.into(), region: region.into(), items });
+            }
+            Ok(_) => eprintln!("trending {id}: empty"),
+            Err(e) => eprintln!("trending {id}: {e}"),
+        }
+    }
+    let ist = FixedOffset::east_opt(5 * 3600 + 30 * 60).unwrap();
+    TrendingFile { generated_at: Utc::now().with_timezone(&ist).to_rfc3339(), groups }
 }
 
 fn main() -> ExitCode {
@@ -130,5 +164,18 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     println!("Wrote {} ({total} stories, {failed} empty sections)", args.out.display());
+
+    if args.offline.is_none() {
+        let t = collect_trending();
+        if t.groups.is_empty() {
+            eprintln!("No trending sources answered; the site simply hides the strip.");
+        } else if let Ok(text) = serde_json::to_string(&t) {
+            if let Some(dir) = args.trending_out.parent() {
+                let _ = fs::create_dir_all(dir);
+            }
+            let _ = fs::write(&args.trending_out, text);
+            println!("Wrote {} ({} groups)", args.trending_out.display(), t.groups.len());
+        }
+    }
     ExitCode::SUCCESS
 }

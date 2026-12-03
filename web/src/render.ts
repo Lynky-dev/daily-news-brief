@@ -1,6 +1,6 @@
-import { ago, esc, matches, MOOD_LABEL } from './logic';
+import { ago, esc, isWebUrl, matches, MOOD_LABEL, trendGroups } from './logic';
 import { odo } from './odometer';
-import type { MoodFilter, News, SavedStory, State, Story } from './types';
+import type { MoodFilter, News, SavedStory, State, Story, Trending } from './types';
 
 const BOOKMARK = (filled: boolean) =>
   `<svg viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg>`;
@@ -10,6 +10,7 @@ export interface Ctx {
   state: State;
   saved: Record<string, SavedStory>;
   justSaved: string;
+  trending: Trending | null;
 }
 
 function card(c: Ctx, s: Story | SavedStory, sector: string, region: string, savedView: boolean, idx: number): string {
@@ -60,6 +61,20 @@ const words = (text: string) =>
     .map((w, i) => `<span class="w" style="--i:${i}">${esc(w)}</span>`)
     .join(' ');
 
+function trendingStrip(c: Ctx): string {
+  const groups = trendGroups(c.trending, c.state.region);
+  if (!groups.length) return '';
+  const cols = groups
+    .map(
+      (g) => `<div class="tcol"><h3>${esc(g.label)}</h3><ol>${g.items
+        .filter((i) => isWebUrl(i.link))
+        .map((i) => `<li><a href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">${esc(i.title)}</a>${i.note ? `<span>${esc(i.note)}</span>` : ''}</li>`)
+        .join('')}</ol></div>`,
+    )
+    .join('');
+  return `<section class="sec trend"><div class="sec-head"><h2>Trending now</h2><span class="stamp">${c.trending ? `Checked ${ago(c.trending.generated_at)}` : ''}</span></div><div class="tgrid">${cols}</div></section>`;
+}
+
 function overview(c: Ctx): string {
   const { data, state } = c;
   const region = state.region;
@@ -81,6 +96,7 @@ function overview(c: Ctx): string {
       <div class="stat"><b>${odo(data.sectors.length, 'st-sectors')}</b><span>sectors</span></div>
       <div class="stat"><b>${odo(outlets.size, 'st-outlets')}</b><span>outlets</span></div>
     </div></div></section>`;
+  html += trendingStrip(c);
   html += data.sectors
     .map((s) => {
       const list = s.stories[region] ?? [];

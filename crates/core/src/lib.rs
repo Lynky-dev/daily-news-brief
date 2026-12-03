@@ -5,5 +5,6 @@ pub mod dedupe;
 pub mod model;
 pub mod rss;
 pub mod text;
+pub mod trending;
 
 pub use model::{Feed, NewsFile, SectorOut, Story};

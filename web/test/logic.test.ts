@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ago, esc, matches, moodCounts } from '../src/logic';
+import { ago, esc, isWebUrl, matches, moodCounts, trendGroups } from '../src/logic';
 import type { Story } from '../src/types';
 
 const s = (over: Partial<Story> = {}): Story => ({
@@ -27,5 +27,16 @@ describe('logic', () => {
   });
   it('counts moods', () => {
     expect(moodCounts([s(), s({ sentiment: 'negative' }), s({ sentiment: 'neutral' }), s()])).toEqual({ positive: 2, neutral: 1, negative: 1 });
+  });
+  it('allows only web links', () => {
+    expect(isWebUrl('https://a.b/c')).toBe(true);
+    expect(isWebUrl('javascript:alert(1)')).toBe(false);
+    expect(isWebUrl('data:text/html,x')).toBe(false);
+  });
+  it('picks trend groups by region and drops empty ones', () => {
+    const t = { groups: [{ region: 'india', items: [1] }, { region: 'world', items: [1] }, { region: 'world', items: [] }, { region: 'all', items: [1] }] };
+    expect(trendGroups(t, 'world')).toHaveLength(2);
+    expect(trendGroups(t, 'india')).toHaveLength(2);
+    expect(trendGroups(null, 'india')).toHaveLength(0);
   });
 });

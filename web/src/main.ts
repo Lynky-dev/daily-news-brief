@@ -2,7 +2,7 @@ import './styles.css';
 import { footerText, renderBar, renderMain, type Ctx } from './render';
 import { rollAll } from './odometer';
 import { loadSaved, storeSaved } from './store';
-import type { MoodFilter, News, SavedStory, State, Story } from './types';
+import type { MoodFilter, News, SavedStory, State, Story, Trending } from './types';
 
 const $ = (id: string): HTMLElement => {
   const el = document.getElementById(id);
@@ -12,6 +12,7 @@ const $ = (id: string): HTMLElement => {
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let data: News | null = null;
+let trending: Trending | null = null;
 const state: State = { region: 'india', view: 'overview', filter: 'all', query: '' };
 let saved = loadSaved();
 let justSaved = '';
@@ -85,7 +86,7 @@ function toggleSave(link: string): void {
 
 function render(): void {
   if (!data) return;
-  const ctx: Ctx = { data, state, saved, justSaved };
+  const ctx: Ctx = { data, state, saved, justSaved, trending };
   const bar = renderBar(ctx);
   $('regionSeg').innerHTML = bar.seg;
   $('tabs').innerHTML = bar.tabs;
@@ -147,14 +148,32 @@ document.addEventListener('input', (e) => {
   }
 });
 
-async function boot(): Promise<void> {
+async function getJson<T>(path: string): Promise<T | null> {
   try {
-    const res = await fetch('data/news.json', { cache: 'no-store' });
-    if (!res.ok) throw new Error(String(res.status));
-    data = (await res.json()) as News;
-    render();
+    const res = await fetch(path, { cache: 'no-store' });
+    return res.ok ? ((await res.json()) as T) : null;
   } catch {
-    $('main').innerHTML = '<div class="empty">Could not load today\'s news yet. Check back after the next daily refresh.</div>';
+    return null;
   }
 }
-void boot();
+
+/** Pull fresh files; redraw only when something actually changed. */
+async function refresh(first: boolean): Promise<void> {
+  const [news, trend] = await Promise.all([getJson<News>('data/news.json'), getJson<Trending>('data/trending.json')]);
+  if (!news && first) {
+    $('main').innerHTML = '<div class="empty">Could not load today\'s news yet. Check back after the next refresh.</div>';
+    return;
+  }
+  const changed = (news && news.generated_at !== data?.generated_at) || (trend && trend.generated_at !== trending?.generated_at);
+  if (news) data = news;
+  if (trend) trending = trend;
+  if (first || (changed && document.activeElement?.id !== 'q')) render();
+}
+
+void refresh(true);
+setInterval(() => {
+  if (!document.hidden) void refresh(false);
+}, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void refresh(false);
+});

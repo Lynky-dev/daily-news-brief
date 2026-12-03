@@ -37,3 +37,7 @@ export interface State {
   filter: MoodFilter;
   query: string;
 }
+
+export interface TrendItem { title: string; link: string; note: string }
+export interface TrendGroup { id: string; label: string; region: string; items: TrendItem[] }
+export interface Trending { generated_at: string; groups: TrendGroup[] }
