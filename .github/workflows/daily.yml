@@ -19,12 +19,6 @@ jobs:
           python-version: "3.12"
       - name: Fetch news
         run: python scripts/fetch_news.py
-      - name: Save today's file and keep an archive
-        run: |
-          mkdir -p docs/data/archive
-          cp docs/data/news.json "docs/data/archive/$(date -u +%F).json"
-          ls docs/data/archive | sort | tail -n 30 | jq -R . | jq -s . > docs/data/archive/index.json
-          find docs/data/archive -name '20*.json' -mtime +30 -delete
       - name: Commit and push
         run: |
           git config user.name "newsboard-bot"
