@@ -1,0 +1,134 @@
+//! Daily news collector. Live: fetches Google News RSS per sector and region.
+//! Offline: reads <sector>_<region>.xml from a folder (for tests).
+
+use briefing_core::{dedupe::merge_duplicates, rss::parse_feed, text::sentiment, NewsFile, SectorOut};
+use chrono::{FixedOffset, Utc};
+use clap::Parser;
+use indexmap::IndexMap;
+use serde::Deserialize;
+use std::{fs, path::PathBuf, process::ExitCode, thread::sleep, time::Duration};
+
+#[derive(Parser)]
+#[command(about = "Build docs/data/news.json from free news feeds")]
+struct Args {
+    /// Folder of <sector>_<region>.xml files (skips the network)
+    #[arg(long)]
+    offline: Option<PathBuf>,
+    #[arg(long, default_value = "docs/data/news.json")]
+    out: PathBuf,
+    #[arg(long, default_value = "scripts/sectors.json")]
+    config: PathBuf,
+}
+
+#[derive(Deserialize)]
+struct Config {
+    stories_per_section: usize,
+    regions: IndexMap<String, Region>,
+    sectors: Vec<SectorCfg>,
+}
+#[derive(Deserialize)]
+struct Region {
+    label: String,
+    params: String,
+    #[serde(default)]
+    extra: String,
+}
+#[derive(Deserialize)]
+struct SectorCfg {
+    id: String,
+    name: String,
+    query: String,
+}
+
+fn fetch(url: &str) -> Option<Vec<u8>> {
+    for n in 0..3u64 {
+        let res = ureq::get(url)
+            .header("User-Agent", "Mozilla/5.0 (daily-news-brief)")
+            .call()
+            .map_err(|e| e.to_string())
+            .and_then(|mut r| r.body_mut().read_to_vec().map_err(|e| e.to_string()));
+        match res {
+            Ok(bytes) => return Some(bytes),
+            Err(e) => {
+                eprintln!("  retry {} for {:.70}: {e}", n + 1, url);
+                sleep(Duration::from_secs(2 * (n + 1)));
+            }
+        }
+    }
+    None
+}
+
+fn main() -> ExitCode {
+    let args = Args::parse();
+    let cfg: Config = match fs::read_to_string(&args.config).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Cannot read {}: {e}", args.config.display());
+            return ExitCode::from(2);
+        }
+    };
+    let ist = FixedOffset::east_opt(5 * 3600 + 30 * 60).unwrap();
+    let mut file = NewsFile {
+        generated_at: Utc::now().with_timezone(&ist).to_rfc3339(),
+        offline_sample: args.offline.is_some(),
+        regions: cfg.regions.iter().map(|(k, v)| (k.clone(), v.label.clone())).collect(),
+        sectors: vec![],
+    };
+    let (mut total, mut failed) = (0usize, 0usize);
+
+    for sec in &cfg.sectors {
+        let mut entry = SectorOut { id: sec.id.clone(), name: sec.name.clone(), stories: IndexMap::new() };
+        for (rid, reg) in &cfg.regions {
+            let raw = match &args.offline {
+                Some(dir) => fs::read(dir.join(format!("{}_{}.xml", sec.id, rid))).ok(),
+                None => {
+                    let q = format!("({}) when:1d {}", sec.query, reg.extra);
+                    let enc: String = url::form_urlencoded::byte_serialize(q.trim().as_bytes()).collect();
+                    fetch(&format!("https://news.google.com/rss/search?q={enc}&{}", reg.params))
+                }
+            };
+            let items = match raw.map(|b| parse_feed(&b)) {
+                Some(Ok(items)) => items,
+                Some(Err(e)) => {
+                    eprintln!("  bad XML for {}/{rid}: {e}", sec.id);
+                    vec![]
+                }
+                None => vec![],
+            };
+            if items.is_empty() {
+                failed += 1;
+            }
+            let fetched = items.len();
+            let mut top = merge_duplicates(items);
+            top.truncate(cfg.stories_per_section);
+            for s in top.iter_mut() {
+                s.sentiment = sentiment(&format!("{} {}", s.title, s.summary)).to_string();
+            }
+            println!("{:<20} {:<6} {:>3} fetched -> {} kept", sec.name, rid, fetched, top.len());
+            total += top.len();
+            entry.stories.insert(rid.clone(), top);
+        }
+        file.sectors.push(entry);
+        if args.offline.is_none() {
+            sleep(Duration::from_secs(1)); // be polite to the feed server
+        }
+    }
+
+    if total == 0 {
+        eprintln!("No stories fetched at all; leaving existing news.json untouched.");
+        return ExitCode::FAILURE;
+    }
+    if let Some(dir) = args.out.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let mut buf = Vec::new();
+    let fmt = serde_json::ser::PrettyFormatter::with_indent(b" ");
+    let mut ser = serde_json::Serializer::with_formatter(&mut buf, fmt);
+    serde::Serialize::serialize(&file, &mut ser).unwrap();
+    if let Err(e) = fs::write(&args.out, buf) {
+        eprintln!("Cannot write {}: {e}", args.out.display());
+        return ExitCode::from(2);
+    }
+    println!("Wrote {} ({total} stories, {failed} empty sections)", args.out.display());
+    ExitCode::SUCCESS
+}
