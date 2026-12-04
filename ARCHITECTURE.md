@@ -20,3 +20,7 @@ Free always-on servers do not really exist any more (Fly.io, Heroku and Koyeb ha
 | `web/` | TypeScript front end (Vite), keeping the current design and four styles. | Next |
 
 The old Python collector and workflow stay in place until the Rust collector has run once on GitHub.
+
+## For you (personal feed)
+
+`web/src/rank.ts` ranks today's stories for each visitor, entirely in the browser. It learns from what they open (and read for 8+ seconds), save, share and tap "Less like this", plus optional topic picks. Each story is scored on sector interest, shared words, outlet, freshness and how many outlets cover it; interests fade with a 3-week half-life. The feed never shows more than three in a row from one sector, and every fifth slot is something outside their usual interests. The profile is stored in `localStorage` (`nb_profile`) and never leaves the device, so there is no server, no account and no tracking.

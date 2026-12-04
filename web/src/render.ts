@@ -1,5 +1,6 @@
 import { ago, esc, isStale, isWebUrl, matches, MOOD_LABEL, previewText, trendGroups } from './logic';
 import { odo } from './odometer';
+import type { Ranked } from './rank';
 import type { MoodFilter, News, SavedStory, State, Story, Trending } from './types';
 
 const BOOKMARK = (filled: boolean) =>
@@ -11,9 +12,12 @@ export interface Ctx {
   saved: Record<string, SavedStory>;
   justSaved: string;
   trending: Trending | null;
+  feed: Ranked[];
+  hasProfile: boolean;
+  picked: string[];
 }
 
-function card(c: Ctx, s: Story | SavedStory, sector: string, region: string, savedView: boolean, idx: number): string {
+function card(c: Ctx, s: Story | SavedStory, sector: string, region: string, savedView: boolean, idx: number, reason = ''): string {
   const isSaved = Boolean(c.saved[s.link]);
   const outlets =
     s.outlets > 1
@@ -25,6 +29,7 @@ function card(c: Ctx, s: Story | SavedStory, sector: string, region: string, sav
   return `<article class="card rv" style="--d:${Math.min(idx % 6, 5) * 70}ms" data-open="${esc(s.link)}">
     <div class="top"><span class="tag ${s.sentiment}"><i></i>${MOOD_LABEL[s.sentiment]}</span><span>${esc(s.source)} · ${ago(s.published)}</span>
       <button class="star ${isSaved ? 'on' : ''} ${c.justSaved === s.link ? 'pop' : ''}" title="${label}" aria-label="${label}" aria-pressed="${isSaved}" data-link="${esc(s.link)}">${BOOKMARK(isSaved)}</button></div>
+    ${reason ? `<div class="why">${esc(reason)}</div>` : ''}
     <h3><button class="open" data-open="${esc(s.link)}" aria-haspopup="dialog">${esc(s.title)}</button></h3>
     ${text ? `<p>${esc(text)}</p>` : ''}
     <div class="meta">${where}${outlets}</div>
@@ -40,6 +45,7 @@ export function renderBar(c: Ctx): { seg: string; tabs: string } {
   const tab = (id: string, name: string, extra = '') =>
     `<button data-view="${esc(id)}" class="${state.view === id ? 'on' : ''}"${state.view === id ? ' aria-current="page"' : ''}>${name}${extra}</button>`;
   const tabs =
+    tab('foryou', 'For you') +
     tab('overview', 'Overview') +
     tab('saved', 'Saved', `<span class="ct">${odo(n, 'tab-saved')}</span>`) +
     data.sectors
@@ -130,7 +136,26 @@ function savedView(c: Ctx): string {
   }</section>`;
 }
 
+function forYou(c: Ctx): string {
+  const region = c.state.region;
+  const chips = c.data.sectors
+    .map((s) => `<button class="pick ${c.picked.includes(s.name) ? 'on' : ''}" data-pick="${esc(s.name)}" aria-pressed="${c.picked.includes(s.name)}">${esc(s.name)}</button>`)
+    .join('');
+  const list = c.feed.filter((x) => matches(x.story, c.state.filter, c.state.query));
+  const note = c.hasProfile
+    ? '<button class="link" data-reset>Reset what it has learned</button>'
+    : '<span>Nothing learned yet. Pick a few topics, or just read some stories.</span>';
+  return `<section class="sec" style="padding-top:clamp(40px,7vw,88px)"><h1 class="page-title">For you</h1><p class="sub">${esc(c.data.regions[region] ?? region)} stories picked from what you open, save and share. It learns on this device only.</p>
+    <div class="pickbar"><div class="pick-row" role="group" aria-label="Topics you like">${chips}</div><div class="pick-note">${note}</div></div>
+    ${tools(c)}${
+      list.length
+        ? `<div class="grid">${list.map((x, i) => card(c, x.story, x.sector, region, false, i, x.reason)).join('')}</div><div class="more"><button class="btn" data-refresh>Show a fresh mix</button></div>`
+        : '<div class="empty">No stories match. Try another mood, or switch region.</div>'
+    }</section>`;
+}
+
 export function renderMain(c: Ctx): string {
+  if (c.state.view === 'foryou') return forYou(c);
   if (c.state.view === 'overview') return overview(c);
   if (c.state.view === 'saved') return savedView(c);
   return sector(c, c.state.view);
@@ -156,6 +181,6 @@ export function storyPanel(s: Story | SavedStory, sector: string, regionName: st
     <p class="p-meta"><span class="tag ${s.sentiment}"><i></i>${MOOD_LABEL[s.sentiment]}</span><span>${esc(s.source)} · ${ago(s.published)}</span></p>
     <p class="p-desc">${text ? esc(text) : 'No preview is available for this story. Open the source to read it.'}</p>
     ${also}
-    <div class="p-actions">${open}<button class="btn" id="pShare" type="button">${SHARE} Share</button><button class="btn" id="pSave" type="button" aria-pressed="${isSaved}">${isSaved ? 'Saved' : 'Save'}</button></div>
+    <div class="p-actions">${open}<button class="btn" id="pShare" type="button">${SHARE} Share</button><button class="btn" id="pSave" type="button" aria-pressed="${isSaved}">${isSaved ? 'Saved' : 'Save'}</button><button class="btn quiet" id="pLess" type="button">Less like this</button></div>
     <p class="p-note" id="pNote" role="status" aria-live="polite"></p>`;
 }

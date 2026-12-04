@@ -35,7 +35,7 @@ export interface News {
 
 export interface State {
   region: string;
-  view: string; // 'overview' | 'saved' | a sector id
+  view: string; // 'foryou' | 'overview' | 'saved' | a sector id
   filter: MoodFilter;
   query: string;
 }
